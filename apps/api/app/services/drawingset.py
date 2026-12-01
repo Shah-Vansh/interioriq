@@ -520,6 +520,29 @@ def _light_detail(S: Sheet, rows: list, latest: dict, fins: dict, room_openings,
     return True
 
 
+def _finish_schedule(S: Sheet, db, rows: list, latest: dict):
+    """M43: every room's chosen laminates / colours per part — what the site team orders (maker, shade code, finish)."""
+    from app.services import materials as mats
+    data = []
+    for r in rows:
+        des = latest.get(r["id"])
+        if not des: continue
+        for x in mats.describe(db, des.design_json.get("materials")): data.append((r["name"], x))
+    if not data: return
+    cols = [(24, "ROOM"), (72, "PART"), (142, "MATERIAL / COLOUR"), (222, "CODE"), (262, "BRAND"), (312, "TYPE / FINISH"), (372, "SWATCH")]
+    per = 26
+    for k in range(0, len(data), per):
+        S.page("finish schedule"); c = S.c; y = PH - 30 * mm
+        for x, t in cols: S.text(t, x * mm, y, 8, bold=True)
+        c.setStrokeColor(INK); c.setLineWidth(0.6); c.line(22 * mm, y - 2 * mm, PW - 22 * mm, y - 2 * mm); y -= 8 * mm
+        for name, x in data[k:k + per]:
+            vals = [name, x["label"].split(" (")[0], x["material"] or "Paint / colour " + (x["colour"] or ""), x["code"] or "-", x["brand"] or "-",
+                    (x["kind"].replace("_", " ").lower() + (", " + x["finish"].replace("_", " ").lower() if x["finish"] else "")) if x["material"] else "paint"]
+            for (cx, _), v in zip(cols, vals): S.text(str(v)[:38], cx * mm, y, 7.5)
+            if x["colour"]: c.setFillColor(colors.HexColor(x["colour"])); c.setStrokeColor(GREY); c.rect(372 * mm, y - 1.5 * mm, 12 * mm, 5 * mm, stroke=1, fill=1)
+            c.setStrokeColor(colors.HexColor("#e5e5e5")); c.setLineWidth(0.3); c.line(22 * mm, y - 3 * mm, PW - 22 * mm, y - 3 * mm); y -= 8 * mm
+
+
 def build(db, pid: str, room_id: str | None = None, units: str | None = None) -> bytes:
     from app.routers.api import room_openings
     from app.services import company as companylib
@@ -575,6 +598,11 @@ def build(db, pid: str, room_id: str | None = None, units: str | None = None) ->
             for i, wo in enumerate([o for o in objs if (o.get("category") or "").lower() == "wardrobe"]):
                 S.page(f"{r['name']} wardrobe" + (f" {i + 1}" if i else ""))
                 loft = "fluted mdf finish with WALL colour" if f and (f.get("style") in ("modern", "luxury", "industrial")) else "loft shutters / panel to ceiling"
+                from app.services import materials as mats
+                sh_ = next((x for x in mats.describe(db, des.design_json.get("materials"), ["wardrobe", "carcass"])), None)
+                if sh_ and sh_["group"] == "wardrobe":
+                    S.text("SHUTTERS: " + (f"{sh_['material']} ({(sh_['brand'] + ' ') if sh_['brand'] else ''}{sh_['code'] or ''})".replace(" ()", "") if sh_["material"] else f"colour {sh_['colour']}"),
+                           62 * mm, 66 * mm, 8, col=BLUE)
                 _wardrobe(S, wo, H, 62 * mm, 75 * mm, 140 * mm, 150 * mm, False, loft)
                 _wardrobe(S, wo, H, 250 * mm, 75 * mm, 140 * mm, 150 * mm, True, loft)
         imgs = renders.get(r["id"], [])[:4]
@@ -586,5 +614,6 @@ def build(db, pid: str, room_id: str | None = None, units: str | None = None) ->
                     bw2, bh2 = (PW - 60 * mm) / 2, (PH - 70 * mm) / 2; x = 20 * mm + (k % 2) * (bw2 + 10 * mm); y = 38 * mm + (1 - k // 2) * (bh2 + 6 * mm)
                     S.c.drawImage(ir, x, y, bw2, bh2, preserveAspectRatio=True)
                 except Exception: pass
+    _finish_schedule(S, db, rows, latest)
     if S.n == 0: S.page("No drawings yet"); S.text("Save designs (and apply a style) first, then download the drawing set again.", 30 * mm, PH / 2, 12)
     return S.bytes()

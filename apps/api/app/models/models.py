@@ -636,6 +636,45 @@ class Opening(Base):
     edge = Column(Integer)                         # M41: set = the opening is on outline edge #edge (offset from that edge's start); NULL = on the N/E/S/W side
 
 
+class RenderJob(Base):
+    """M44 HD render request: a saved design version rendered by Blender (Cycles) in the background → a RENDER document."""
+    __tablename__ = "render_jobs"
+    id = Column(String, primary_key=True, default=_id)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    room_id = Column(String, ForeignKey("rooms.id"), nullable=False, index=True)
+    version = Column(Integer)                      # design version rendered (None = latest when it starts)
+    view = Column(String, nullable=False)          # front | corner | door
+    quality = Column(String, nullable=False)       # draft | good | best
+    hour = Column(Float, nullable=False, default=11)
+    lights = Column(Boolean, nullable=False, default=True)
+    status = Column(String, nullable=False, default="QUEUED", index=True)    # QUEUED | RUNNING | DONE | FAILED | CANCELLED
+    progress = Column(String)
+    error = Column(Text)
+    document_id = Column(String)
+    requested_by = Column(String)
+    created_at = Column(DateTime(timezone=True), default=_now)
+    started_at = Column(DateTime(timezone=True))
+    finished_at = Column(DateTime(timezone=True))
+
+
+class FinishMaterial(Base):
+    """M43 material library: a laminate / veneer / acrylic / fabric / stone / tile / wallpaper / paint the studio offers. `photo` = a sheet or
+    swatch photo (stored like catalogue photos); `tile_mm` = how wide that photo is in real life, so the 3D view repeats it at the true scale."""
+    __tablename__ = "finish_materials"
+    id = Column(String, primary_key=True, default=_id)
+    name = Column(String, nullable=False)
+    code = Column(String)                          # the maker's shade / design number — printed on drawings so the right sheet is ordered
+    brand = Column(String)
+    kind = Column(String, nullable=False)          # LAMINATE | VENEER | ACRYLIC | PU_PAINT | FABRIC | LEATHER | STONE | TILE | WALLPAPER | PAINT | METAL | OTHER
+    finish = Column(String, nullable=False)        # MATT | SUEDE | SATIN | GLOSS | HIGH_GLOSS | TEXTURED
+    colour = Column(String, nullable=False)        # #rrggbb — picked, or the photo's average colour
+    photo = Column(String)
+    tile_mm = Column(Float, nullable=False, default=600)
+    archived = Column(Boolean, nullable=False, default=False)
+    created_by = Column(String)
+    created_at = Column(DateTime(timezone=True), default=_now)
+
+
 class RoomStructure(Base):
     """Fixed building parts inside a room (M41). Plan box x/y/length/width (mm from the room's south-west corner).
     COLUMN (against a wall) / PILLAR (free-standing): floor to ceiling. BEAM / CEILING_DROP: hang depth_mm below the ceiling."""

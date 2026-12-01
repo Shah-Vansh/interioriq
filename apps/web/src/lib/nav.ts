@@ -24,7 +24,10 @@ export const navigation: NavItem[] = [
     { label:'Documents',    href:'/survey/documents',    icon:'FileText'  },
   ]},
   { label:'Design Studio', icon:'Palette', children:[
+    { label:'Start here',   href:'/design/setup',     icon:'ListChecks' },
     { label:'Home Design', href:'/design/home', icon:'House' },
+    { label:'Design Options', href:'/design/options', icon:'LayoutGrid' },
+    { label:'Colours & Laminates', href:'/design/finishes', icon:'Palette' },
     { label:'AI Designer',  href:'/design/ai',        icon:'Sparkles',  badge:'AI',    badgeColor:'blue'  },
     { label:'3D Editor',    href:'/design/3d',        icon:'Box'        },
     { label:'Renders',      href:'/design/renders',   icon:'Image'      },

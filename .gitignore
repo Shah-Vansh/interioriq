@@ -28,3 +28,4 @@ celery-broker.db
 Thumbs.db
 .vscode/
 .idea/
+tools/

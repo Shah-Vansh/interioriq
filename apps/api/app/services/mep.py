@@ -8,8 +8,8 @@ TALL = 1800              # objects taller than this get no downlight above them 
 
 
 def _nearest_wall(o, L, W):
-    d = {"S": o["y"], "N": W - (o["y"] + o["width"]), "W": o["x"], "E": L - (o["x"] + o["length"])}
-    return min(d, key=d.get)
+    from app.services.geometry import back_wall
+    return back_wall(o["x"], o["y"], o["length"], o["width"], L, W)
 
 
 def _over(x, y, o, pad=0):

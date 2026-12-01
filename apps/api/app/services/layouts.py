@@ -111,6 +111,7 @@ class Plan:
         R = self.room; r = box(o.x, o.y, o.x + o.length, o.y + o.width)
         if o.x < -0.01 or o.y < -0.01 or o.x + o.length > R.length + 0.01 or o.y + o.width > R.width + 0.01: return False
         if R.blocked(r, o.z or 0, top(o)): return False          # M41: room outline (L-shaped / angled), sloped ceiling, columns, beams
+        if R.avoid and (sl := self.slot_of.get(o.id, (None,))[0]) in R.avoid and wall_of(R, o) in R.avoid[sl]: return False   # M43: a different option
         for p in self.objs:
             if p.id in ignore: continue
             if area_overlap(p, o) and not stacked_apart(p, o): return False
@@ -184,6 +185,12 @@ def positions(R: Room, length: float, wall: str, prefer="center", around=None) -
         p = round(p / 10) * 10
         if lo - 0.01 <= p <= hi + 0.01 and p not in out: out.append(p)
     return out
+
+
+def wall_of(R: Room, o: Obj) -> str:
+    """The wall an object stands against (nearest)."""
+    from .geometry import back_wall
+    return back_wall(o.x, o.y, o.length, o.width, R.length, R.width)
 
 
 def walls_by_length(R: Room) -> list[str]:

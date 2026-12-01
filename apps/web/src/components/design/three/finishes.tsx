@@ -53,7 +53,17 @@ export function floorMaterial(f: Finishes | null | undefined, L: number, W: numb
   return M.floor(t ?? '#b88a5a', L, W)
 }
 
-function FeatureWall({ a, L, W, H, ops }: { a: NonNullable<Finishes['accent']>; L: number; W: number; H: number; ops: { wall: string; offset: number; width: number; kind: string; sill: number; height: number }[] }) {
+function Arch({ w, h }: { w: number; h: number }) {
+  // the studio's bedroom signature: an arch of light patterned wallpaper set into the wood planks, with a hidden LED line along it
+  const rad = Math.min(w * 0.42, (h - 0.05) / 2 + 0.25), spring = Math.min(h - rad - 0.05, 1.0)
+  const geom = useMemo(() => { const s = new THREE.Shape(); s.moveTo(-rad, 0); s.lineTo(-rad, spring); s.absarc(0, spring, rad, Math.PI, 0, true); s.lineTo(rad, 0); s.lineTo(-rad, 0); return new THREE.ShapeGeometry(s, 48) }, [rad, spring])
+  return <group position={[0, -h / 2, 0.034]}>
+    <mesh geometry={geom} receiveShadow material={M.wallpaper('#b9a68c')} />
+    <mesh position={[0, spring, 0.012]} material={M.led()}><torusGeometry args={[rad + 0.02, 0.006, 8, 64, Math.PI]} /></mesh>
+  </group>
+}
+
+function FeatureWall({ a, L, W, H, ops, skin, arch }: { a: NonNullable<Finishes['accent']>; L: number; W: number; H: number; ops: { wall: string; offset: number; width: number; kind: string; sill: number; height: number }[]; skin?: (w: number, h: number) => THREE.Material; arch?: boolean }) {
   const wall = a.wall as Wall, from = a.from / 1000, to = a.to / 1000, z0 = a.z0 / 1000, h = Math.min(a.height / 1000, H - z0)
   // pieces between openings on this wall
   const holes = ops.filter(o => o.wall === wall).map(o => [o.offset / 1000, (o.offset + o.width) / 1000] as const).sort((p, q) => p[0] - q[0])
@@ -61,14 +71,15 @@ function FeatureWall({ a, L, W, H, ops }: { a: NonNullable<Finishes['accent']>; 
   for (const [x0, x1] of holes) { if (x1 <= cur || x0 >= to) continue; if (x0 > cur) pieces.push([cur, Math.min(x0, to)]); cur = Math.max(cur, x1) }
   if (cur < to) pieces.push([cur, to])
   const t = a.type
-  const mat = t === 'WALLPAPER' ? M.wallpaper(a.colour) : t === 'STONE' ? M.stone('#b9ab95') : t === 'BRICK' ? M.brick(a.colour) : t === 'JAALI' ? M.jaali(a.colour)
+  const mat = skin ? skin(to - from, h) : t === 'WALLPAPER' ? M.wallpaper(a.colour) : t === 'STONE' ? M.stone('#b9ab95') : t === 'BRICK' ? M.brick(a.colour) : t === 'JAALI' ? M.jaali(a.colour)
     : t === 'TILE' ? M.tiles(a.colour, 1.2, 1.2) : t === 'FLUTED_WOOD' ? M.wood(a.colour) : M.paint(a.colour)
   return <>{pieces.map(([u0, u1], i) => {
     const w = u1 - u0, mid = onWall(wall, (u0 + u1) / 2, INSET + 0.01, L, W)
     return <group key={i} position={[mid.p[0], z0 + h / 2, mid.p[1]]} rotation={[0, mid.yaw, 0]}>
       {t === 'FLUTED_WOOD' ? <>
-        <mesh receiveShadow material={M.wood(a.colour)}><boxGeometry args={[w, h, 0.012]} /></mesh>
-        {Array.from({ length: Math.min(160, Math.floor(w / 0.045)) }, (_, k) => <mesh key={k} position={[-w / 2 + 0.022 + k * 0.045, 0, 0.012]} castShadow receiveShadow material={M.wood(a.colour)}><boxGeometry args={[0.028, h, 0.02]} /></mesh>)}
+        {Array.from({ length: Math.max(4, Math.floor(w / 0.16)) }, (_, k, n = Math.max(4, Math.floor(w / 0.16))) =>       // wide planks with V-grooves
+          <mesh key={k} position={[-w / 2 + (k + 0.5) * w / n, 0, 0.0125]} castShadow receiveShadow material={skin ? mat : M.wood(a.colour)}><boxGeometry args={[w / n - 0.004, h, 0.025]} /></mesh>)}
+        {arch && pieces.length === 1 && w > 1.8 && h > 1.9 && <Arch w={w} h={h} />}
       </> : t === 'PANELLING' ? <>
         <mesh receiveShadow material={M.paint(a.colour)}><boxGeometry args={[w, h, 0.01]} /></mesh>
         {Array.from({ length: Math.max(1, Math.round(w / 0.7)) }, (_, k, n = Math.max(1, Math.round(w / 0.7))) => {
@@ -130,10 +141,10 @@ function CurtainPanel({ w, h, colour }: { w: number; h: number; colour: string }
 }
 
 /** All decor of a concept for one room (room frame, metres). */
-export function ConceptDecor({ f, L, W, H, ops, lightsOn }: { f: Finishes; L: number; W: number; H: number
-  ops: { wall: string; offset: number; width: number; kind: string; sill: number; height: number }[]; lightsOn: boolean }) {
+export function ConceptDecor({ f, L, W, H, ops, lightsOn, featureSkin, bedroom }: { f: Finishes; L: number; W: number; H: number
+  ops: { wall: string; offset: number; width: number; kind: string; sill: number; height: number }[]; lightsOn: boolean; featureSkin?: (w: number, h: number) => THREE.Material; bedroom?: boolean }) {
   return <group>
-    {f.accent && <WallCut wall={f.accent.wall as Wall} L={L} W={W} H={H}><FeatureWall a={f.accent} L={L} W={W} H={H} ops={ops} /></WallCut>}
+    {f.accent && <WallCut wall={f.accent.wall as Wall} L={L} W={W} H={H}><FeatureWall a={f.accent} L={L} W={W} H={H} ops={ops} skin={featureSkin} arch={bedroom} /></WallCut>}
     {f.ceiling && <CeilingDesign c={f.ceiling} L={L} W={W} H={H} />}
     {(f.curtains ?? []).map((c, i) => {
       const wall = c.wall as Wall, u0 = c.offset / 1000, u1 = (c.offset + c.width) / 1000, top = (c.sill + c.height) / 1000 + 0.15

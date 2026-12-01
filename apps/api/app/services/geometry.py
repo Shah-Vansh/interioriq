@@ -22,6 +22,7 @@ class Room:
     shape: dict | None = None                      # M41: room outline (shape.py) — None = the L × W rectangle
     ceiling_profile: dict | None = None            # M41: sloped / uneven ceiling — None = flat at `ceiling`
     structures: list = field(default_factory=list) # M41: {"kind": BEAM|COLUMN|PILLAR|CEILING_DROP, "x","y","length","width","depth","label"}
+    avoid: dict = field(default_factory=dict)      # M43 design options: {slot: {walls}} the layout generator must not use for that slot
 
     _poly: object = field(default=None, repr=False, compare=False)
 
@@ -83,6 +84,18 @@ def door_zones(room: "Room") -> list[tuple[str, object]]:
 MIN_WALKWAY = 600   # mm
 WALL_MOUNTED = 1200  # underside at/above this height: wall-mounted — doesn't take floor space, walkways or working zones
 DOOR_HEAD = 2100     # a unit fixed higher than a door's head can't block it
+def back_wall(x: float, y: float, length: float, width: float, L: float, W: float) -> str:
+    """The wall a unit's back is against: the nearest one; in a corner (two walls within 100 mm) the wall it RUNS along (its long side),
+    so a wardrobe in a corner faces into the room, not along the other wall."""
+    d = {"S": y, "N": W - (y + width), "W": x, "E": L - (x + length)}
+    near = min(d.values())
+    close = [k for k in ("S", "N", "W", "E") if d[k] <= near + 100]
+    if len(close) > 1:
+        run = {k: (length if k in "NS" else width) for k in close}
+        return max(close, key=lambda k: (run[k], -d[k]))
+    return min(d, key=d.get)
+
+
 def footprint(x: float, y: float, length: float, width: float, rotation: float = 0):
     """The floor footprint as a polygon — an axis-aligned box, turned about its centre when rotation isn't a multiple of 360."""
     b = box(x, y, x + length, y + width)

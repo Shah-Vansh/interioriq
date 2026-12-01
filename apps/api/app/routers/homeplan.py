@@ -29,6 +29,7 @@ def plan_out(db: Session, pid: str) -> dict:
         r["shell"] = room_shape(db, r["id"])                     # M41: outline, ceiling profile, beams/columns (None = not measured)
         r["objects"] = des.design_json.get("objects", []) if des else []
         r["finishes"] = (des.design_json.get("finishes") if des else None)
+        r["materials"] = (des.design_json.get("materials") if des else None)      # M43 colours & laminates
         r["design_version"] = des.version if des else None
     placed = [r for r in rows if r["placed"] and r["L"]]
     bounds = ({"x0": min(r["x"] for r in placed), "y0": min(r["y"] for r in placed), "x1": max(r["x"] + r["L"] for r in placed),

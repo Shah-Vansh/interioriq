@@ -18,8 +18,8 @@ FLOORS = {"WOOD": "Engineered wood / laminate planks", "MARBLE": "Marble / large
           "TERRAZZO": "Terrazzo", "CONCRETE": "Polished concrete finish", "STONE": "Natural stone (Kota / sandstone)"}
 
 STYLES = {
-    "modern": {"label": "Modern", "idea": "Clean lines, warm walnut, soft greys and a single bold feature wall; layered lighting with hidden cove LEDs.",
-               "wall": "#efebe5", "accent": "#6b4a32", "wood": "#6b4226", "fabric": "#7d8794", "metal": "#2b2b2b", "floor": ("WOOD", "#b88a5a"),
+    "modern": {"label": "Modern", "idea": "Clean lines, white marble floors, warm oak and soft greys, one bold feature wall; layered lighting with hidden cove LEDs and linear profiles.",
+               "wall": "#f3f1ec", "accent": "#6b4a32", "wood": "#6b4226", "fabric": "#7d8794", "metal": "#2b2b2b", "floor": ("MARBLE", "#efeae2"),
                "accents": {"BEDROOM": "FLUTED_WOOD", "LIVING": "FLUTED_WOOD", "DINING": "PANELLING", "FOYER": "PANELLING", "POOJA": "JAALI", "BATHROOM": "TILE", "KITCHEN": "TILE"},
                "curtain": "#cfc6b8", "rug": "#8a8f96", "art": ["#2f4f6f", "#c7a24a", "#e9e4dc"], "plants": True},
     "minimal": {"label": "Minimal", "idea": "Calm whites and light oak, almost no clutter, hidden storage, one quiet textured wall.",
@@ -59,8 +59,8 @@ def kind_of(room_type: str | None) -> str:
 
 def _against(o: dict, L: float, W: float) -> str:
     """Wall the object's back is against (nearest wall)."""
-    d = {"S": o["y"], "N": W - (o["y"] + o["width"]), "W": o["x"], "E": L - (o["x"] + o["length"])}
-    return min(d, key=d.get)
+    from app.services.geometry import back_wall
+    return back_wall(o["x"], o["y"], o["length"], o["width"], L, W)
 
 
 def _find(objs: list[dict], *cats: str) -> dict | None:

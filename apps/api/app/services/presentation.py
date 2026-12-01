@@ -185,6 +185,10 @@ def build(db, pid: str, company: str) -> bytes:
             lt = [x2 for x2 in f.get("lights", [])]
             if lt: row("Lighting", ", ".join(f"{x2.get('count', 1)} × {x2['kind'].lower()}" for x2 in lt) + ("; cove LED" if f['ceiling'].get('cove_rm') else ""))
         else: row("Design", "No design concept applied yet (Design Studio → Home design).")
+        from app.services import materials as mats                       # M43: laminates / colours chosen per part
+        for mr in [x2 for x2 in mats.describe(db, des.design_json.get("materials")) if x2["group"] not in ("walls", "feature", "floor", "curtains") or x2["material"]][:7]:
+            row(mr["label"].split(" (")[0], (f"{mr['material']}" + (f" · {mr['brand']}" if mr["brand"] else "") + (f" {mr['code']}" if mr["code"] else "")
+                                             + (f" · {mr['kind'].replace('_', ' ').lower()}, {mr['finish'].replace('_', ' ').lower()}" if mr["finish"] else "")) if mr["material"] else "Colour", mr["colour"])
         # furniture list
         y -= 3 * mm; d.text("Furniture", x, y, 11, bold=True); y -= 6 * mm
         for o in objs[:14]:

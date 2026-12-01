@@ -79,7 +79,7 @@ def test_design_my_home_applies_one_style_everywhere(client):
     assert f["Pooja"]["accent"]["type"] == "JAALI" and f["Kitchen"]["accent"]["height"] == 600
     # take-off now carries the concept
     q = takeoff.quantities(4250, 3600, 2900, bed["objects"], [], f["Master bedroom"])
-    assert q["ACCENT_FLUTED_WOOD"]["qty"] > 0 and q["FLOOR_WOOD"]["qty"] > 0 and q["FLOORING"]["qty"] == 0 and q["RUG"]["qty"] == 1
+    assert q["ACCENT_FLUTED_WOOD"]["qty"] > 0 and q["FLOOR_MARBLE"]["qty"] > 0 and q["FLOORING"]["qty"] == 0 and q["RUG"]["qty"] == 1
     plain = takeoff.quantities(4250, 3600, 2900, bed["objects"], [])
     assert q["WALL_PAINT"]["qty"] < plain["WALL_PAINT"]["qty"]
 

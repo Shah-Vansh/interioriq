@@ -46,7 +46,9 @@ export function eyePoint(L: number, W: number, ops: Opening3[], objs: { x: numbe
 export function facing(o: { x: number; y: number; length: number; width: number }, L: number, W: number) {
   const c = [{ wall: 'S', d: o.y, yaw: Math.PI, along: true }, { wall: 'N', d: W - (o.y + o.width), yaw: 0, along: true },
              { wall: 'W', d: o.x, yaw: Math.PI / 2, along: false }, { wall: 'E', d: L - (o.x + o.length), yaw: -Math.PI / 2, along: false }]
-  const best = c.reduce((a, b) => (b.d < a.d ? b : a))
+  const near = Math.min(...c.map(x => x.d))                              // in a corner: back to the wall the unit RUNS along (same rule as the server)
+  const close = c.filter(x => x.d <= near + 100)
+  const best = close.length > 1 ? close.reduce((a, b) => ((b.along ? o.length : o.width) > (a.along ? o.length : o.width) ? b : a)) : c.reduce((a, b) => (b.d < a.d ? b : a))
   return { yaw: best.yaw, l: best.along ? o.length : o.width, d: best.along ? o.width : o.length, wall: best.wall }
 }
 
@@ -236,6 +238,34 @@ function Ceiling({ L, W, H, lightsOn }: { L: number; W: number; H: number; light
   </group>
 }
 
+/** Studio ceiling fixtures (as in the reference renders): two linear LED profile lines along the long side, a black 3-blade fan
+ *  (over the bed when there is one) and a split AC above the first window that has room for it. Hidden from above like the ceiling. */
+function Fixtures({ L, W, H, ops, lit, fan }: { L: number; W: number; H: number; ops: Opening3[]; lit: boolean; fan?: [number, number] }) {
+  const ref = useRef<THREE.Group>(null)
+  useFrame(({ camera }) => { if (ref.current) ref.current.visible = camera.position.y < H - 0.05 })
+  const blk = useMemo(() => new THREE.MeshPhysicalMaterial({ color: '#141414', roughness: 0.38, clearcoat: 0.2 }), [])
+  const blade = useMemo(() => { const s = new THREE.Shape(); s.moveTo(0.09, -0.05); s.lineTo(0.3, -0.07); s.lineTo(0.62, -0.06); s.quadraticCurveTo(0.68, 0, 0.62, 0.035); s.lineTo(0.3, 0.05); s.lineTo(0.09, 0.04); s.lineTo(0.09, -0.05)
+    return new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 2 }) }, [])
+  const along = L >= W, runs = along ? [W * 0.28, W * 0.72] : [L * 0.28, L * 0.72]
+  const [fx, fz] = fan ?? [L / 2, -W / 2]
+  const win = ops.find(o => o.kind === 'WINDOW' && H - (o.sill + o.height) / 1000 > 0.38)
+  let ac: { p: [number, number, number]; yaw: number } | null = null
+  if (win) { const [p0, p1, n] = openingSpan(win, L * 1000, W * 1000); const ux = p1[0] - p0[0], uy = p1[1] - p0[1]
+    ac = { p: [(p0[0] + p1[0]) / 2000 + n[0] * 0.12, (win.sill + win.height) / 1000 + 0.22, -((p0[1] + p1[1]) / 2000 + n[1] * 0.12)], yaw: Math.atan2(uy, ux) } }
+  return <group ref={ref}>
+    {runs.map((r, i) => <mesh key={i} position={along ? [L / 2, H - 0.003, -r] : [r, H - 0.003, -W / 2]} material={lit ? M.led() : M.appliance()}>
+      <boxGeometry args={along ? [L - 1.1, 0.006, 0.025] : [0.025, 0.006, W - 1.1]} /></mesh>)}
+    <group position={[fx, H, fz]}>
+      <mesh position={[0, -0.03, 0]} material={blk}><cylinderGeometry args={[0.07, 0.07, 0.06, 24]} /></mesh>
+      <mesh position={[0, -0.12, 0]} material={blk}><cylinderGeometry args={[0.012, 0.012, 0.14, 12]} /></mesh>
+      <mesh position={[0, -0.24, 0]} scale={[1, 0.45, 1]} castShadow material={blk}><sphereGeometry args={[0.1, 24, 16]} /></mesh>
+      {[0, 1, 2].map(k => <mesh key={k} geometry={blade} position={[0, -0.25, 0]} rotation={[-Math.PI / 2 + 0.06, 0, k * 2 * Math.PI / 3 + 0.4]} castShadow material={blk} />)}
+    </group>
+    {ac && <group position={ac.p} rotation={[0, ac.yaw, 0]}><mesh castShadow material={M.appliance()}><boxGeometry args={[0.95, 0.3, 0.22]} /></mesh>
+      <mesh position={[0, -0.11, -0.112]} material={M.black()}><boxGeometry args={[0.8, 0.012, 0.004]} /></mesh></group>}
+  </group>
+}
+
 /** Sunlight + sky + soft bounce light + ground contact shadows. */
 export function Lighting({ L, W, H, hour }: { L: number; W: number; H: number; hour: number }) {
   const night = isNight(hour), dir = sunDirection(hour)
@@ -262,23 +292,27 @@ export function Lighting({ L, W, H, hour }: { L: number; W: number; H: number; h
 }
 
 /** The room itself: floor, walls with openings, skirting, ceiling + downlights. Wet rooms get tiles. */
-export function RealisticRoom({ L, W, H, ops, hour, lightsOn, wet, finishes, ground = true, shell }: { L: number; W: number; H: number; ops: Opening3[]; hour: number; lightsOn: boolean; wet: boolean
-  finishes?: Finishes | null; ground?: boolean; shell?: Shell | null }) {
-  const floor = floorMaterial(finishes, L, W, wet)
+export function RealisticRoom({ L, W, H, ops, hour, lightsOn, wet, finishes, ground = true, shell, skins, roomType, fan }: { L: number; W: number; H: number; ops: Opening3[]; hour: number; lightsOn: boolean; wet: boolean
+  finishes?: Finishes | null; ground?: boolean; shell?: Shell | null; skins?: { floor?: THREE.Material; feature?: (w: number, h: number) => THREE.Material }
+  roomType?: string; fan?: [number, number] }) {
+  const bedroom = /BEDROOM/.test(roomType ?? '')
+  const floor = skins?.floor ?? floorMaterial(finishes, L, W, wet)          // M43: a floor laminate / tile photo wins
   const lit = lightsOn || isNight(hour)
   const odd = !!shell && (shell.outline.length > 4 || shell.ceiling.type !== 'FLAT' || shell.structures.length > 0)
-  if (odd && shell) return <ShellRoom shell={shell} ops={ops} lit={lit} wet={wet} finishes={finishes} ground={ground} floor={floor} day={daylight(hour)} />
+  if (odd && shell) return <group><ShellRoom shell={shell} ops={ops} lit={lit} wet={wet} finishes={finishes} ground={ground} floor={floor} day={daylight(hour)} featureSkin={skins?.feature} bedroom={bedroom} />
+    {!wet && <Fixtures L={L} W={W} H={shell.ceiling_min / 1000} ops={ops} lit={lit} fan={fan} />}</group>
   return <group>
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[L / 2, 0, -W / 2]} receiveShadow material={floor}><planeGeometry args={[L, W]} /></mesh>
     {ground && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[L / 2, -0.01, -W / 2]} receiveShadow material={M.laminate('#d9d4cb')}><planeGeometry args={[L + 12, W + 12]} /></mesh>}
     {(['S', 'N', 'W', 'E'] as const).map(w => <WallWithOpenings key={w} wall={w} L={L} W={W} H={H} ops={ops} cutaway tiles={wet && !finishes?.walls} colour={finishes?.walls?.colour} daylight={daylight(hour)} />)}
     <Ceiling L={L} W={W} H={H} lightsOn={lit} />
-    {finishes && <ConceptDecor f={finishes} L={L} W={W} H={H} ops={ops} lightsOn={lit} />}
+    {finishes && <ConceptDecor f={finishes} L={L} W={W} H={H} ops={ops} lightsOn={lit} featureSkin={skins?.feature} bedroom={bedroom} />}
+    {!wet && <Fixtures L={L} W={W} H={H} ops={ops} lit={lit} fan={fan} />}
   </group>
 }
 
 /** M41: a room that isn't a plain box — floor and walls along the outline, ceiling following its profile, beams and columns. */
-function ShellRoom({ shell, ops, lit, wet, finishes, ground, floor, day }: { shell: Shell; ops: Opening3[]; lit: boolean; wet: boolean; finishes?: Finishes | null; ground: boolean; floor: THREE.Material; day: number }) {
+function ShellRoom({ shell, ops, lit, wet, finishes, ground, floor, day, featureSkin, bedroom }: { shell: Shell; ops: Opening3[]; lit: boolean; wet: boolean; finishes?: Finishes | null; ground: boolean; floor: THREE.Material; day: number; featureSkin?: (w: number, h: number) => THREE.Material; bedroom?: boolean }) {
   const { L, W, H, outline, ceiling } = shell
   const top = useMemo(() => (x: number, y: number) => ceilingAt(ceiling, H, L, W, x, y), [JSON.stringify(ceiling), H, L, W]) // eslint-disable-line react-hooks/exhaustive-deps
   const floorGeom = useMemo(() => {
@@ -293,7 +327,7 @@ function ShellRoom({ shell, ops, lit, wet, finishes, ground, floor, day }: { she
     {ground && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[L / 2000, -0.01, -W / 2000]} receiveShadow material={M.laminate('#d9d4cb')}><planeGeometry args={[L / 1000 + 12, W / 1000 + 12]} /></mesh>}
     {edges.map(([p0, p1], i) => <EdgeWall key={i} p0={p0} p1={p1} top={top} ops={edgeOps(p0, p1, ops, L, W)} cutaway tiles={wet && !finishes?.walls} colour={finishes?.walls?.colour} daylight={day} />)}
     <ShellCeiling shell={shell} lightsOn={lit} />
-    {finishes && <ConceptDecor f={finishes} L={L / 1000} W={W / 1000} H={shell.ceiling_min / 1000} ops={ops} lightsOn={lit} />}
+    {finishes && <ConceptDecor f={finishes} L={L / 1000} W={W / 1000} H={shell.ceiling_min / 1000} ops={ops} lightsOn={lit} featureSkin={featureSkin} bedroom={bedroom} />}
   </group>
 }
 

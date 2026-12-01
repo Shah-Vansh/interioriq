@@ -185,6 +185,7 @@ class LayoutOptions(BaseModel):
     seats: int | None = Field(default=None, ge=1, le=12)                   # dining: how many people
     tier: str = "BALANCED"                                                 # BUDGET | BALANCED | PREMIUM
     styles: list[str] = Field(default_factory=list, max_length=6)          # style picked in the UI (else the words in the brief)
+    avoid: dict[str, list[str]] = Field(default_factory=dict)              # M43 design options: {slot: [walls]} not to use (a different layout)
 
 class GenerateIn(BaseModel):
     prompt: str = Field(default="", max_length=2000); catalogue_filter_in_stock: bool = True
@@ -213,7 +214,8 @@ def generate(rid: str, b: GenerateIn, db: Session = Depends(get_db), user: dict 
     if b.budget is not None: req = {**req, "budget": float(b.budget)}
     try:
         grand = lambda objs: compute([Line(Decimal(1), Decimal(str(o.price))) for o in objs])["grand_total"]
-        out = layouts.plan(_geo(db, rid, L, W, H), b.room_type or room.room_type, cat, b.options.model_dump(), all_items=everything,
+        geo = _geo(db, rid, L, W, H); geo.avoid = {k: set(v) for k, v in b.options.avoid.items()}
+        out = layouts.plan(geo, b.room_type or room.room_type, cat, b.options.model_dump(), all_items=everything,
                            styles=b.options.styles or req.get("styles") or [], budget=req.get("budget"), cost=grand)
     except layouts.LayoutError as e:
         raise HTTPException(422, str(e))
@@ -317,6 +319,7 @@ class DesignBody(BaseModel):
 class SaveDesign(DesignBody):
     tier: str = "Balanced"
     finishes: dict | None = None             # M38: design concept; omitted → the room's current concept is kept
+    materials: dict | None = None            # M43: colours & finishes per group; omitted → the room's current choice is kept
 
 def _to_objs(items: list[ObjectIn]) -> list[geometry.Obj]:
     return [geometry.Obj(**{k: v for k, v in o.model_dump().items() if k in geometry.Obj.__dataclass_fields__}) for o in items]
@@ -332,12 +335,17 @@ def save_design(rid: str, b: SaveDesign, db: Session = Depends(get_db), user: di
     L, W, H = _room_dims(db, rid)
     check = geometry.validate(_geo(db, rid, L, W, H), _to_objs(b.objects))
     nxt = (db.query(func.max(m.Design.version)).filter_by(room_id=rid).scalar() or 0) + 1   # never overwrite history
-    fin = b.finishes
-    if fin is None:
-        prev = db.query(m.Design).filter_by(room_id=rid).order_by(m.Design.version.desc()).first()
-        fin = prev.design_json.get("finishes") if prev else None
+    fin, mt = b.finishes, b.materials
+    prev = db.query(m.Design).filter_by(room_id=rid).order_by(m.Design.version.desc()).first()
+    if fin is None: fin = prev.design_json.get("finishes") if prev else None
+    if mt is None: mt = prev.design_json.get("materials") if prev else None
+    else:
+        from app.services import materials as mats
+        try: mt = mats.clean(db, mt)
+        except mats.MaterialError as e: raise HTTPException(e.status, e.detail)
     dj = {"objects": [o.model_dump() for o in b.objects], "validation": check}
     if fin: dj["finishes"] = fin
+    if mt: dj["materials"] = mt
     d = m.Design(room_id=rid, version=nxt, tier=b.tier, design_json=dj, is_valid=check["valid"], created_by=user["sub"])
     db.add(d)
     room = db.get(m.Room, rid); proj = db.get(m.Project, room.project_id)
@@ -347,7 +355,8 @@ def save_design(rid: str, b: SaveDesign, db: Session = Depends(get_db), user: di
 
 def _design_out(d: m.Design) -> dict:
     return {"id": d.id, "version": d.version, "tier": d.tier, "is_valid": d.is_valid, "status": d.approval_status,
-            "objects": d.design_json["objects"], "validation": d.design_json.get("validation"), "finishes": d.design_json.get("finishes")}
+            "objects": d.design_json["objects"], "validation": d.design_json.get("validation"), "finishes": d.design_json.get("finishes"),
+            "materials": d.design_json.get("materials")}
 
 @router.get("/rooms/{rid}/designs/latest", tags=["Design"])
 def latest_design(rid: str, db: Session = Depends(get_db), user: dict = Depends(current_user)):

@@ -5,6 +5,7 @@
 import { RoundedBox } from '@react-three/drei'
 import type * as THREE from 'three'
 import { M, finish } from './materials'
+import { SkinCtx, useSkin, type Skin } from './skins'
 
 type V3 = [number, number, number]
 interface P { l: number; d: number; h: number; colour?: string | null; name?: string }
@@ -24,19 +25,21 @@ const legs4 = (l: number, d: number, h: number, inset: number, r: number, m: THR
 function Cabinet({ l, d, h, body, front, plinth = 0, handle = 'bar', doors, drawers = 0, top, loft = 0 }: { l: number; d: number; h: number; body: THREE.Material; front: THREE.Material
   plinth?: number; handle?: 'bar' | 'bottom' | 'none' | 'profile'; doors?: number; drawers?: number; top?: THREE.Material; loft?: number }) {
   const ch = h - plinth, n = drawers ? 0 : doors ?? Math.max(1, Math.round(l / 0.45)), gap = 0.003
+  const sk = useSkin(), F = (w: number, hh: number) => sk.front?.(w, hh) ?? front                    // M43: chosen laminate per shutter size
+  body = sk.body?.(d, ch) ?? body; if (top) top = sk.top?.(l, d) ?? top
   const parts = [<B key="body" p={[0, plinth + ch / 2, -0.009]} s={[l, ch, d - 0.018]} m={body} r={EDGE} />]
   if (plinth) parts.push(<B key="plinth" p={[0, plinth / 2, -0.05]} s={[l - 0.02, plinth, d - 0.1]} m={M.black()} />)   // recessed kick plate = a real shadow line
   if (drawers) {
     const dh = ch / drawers
     for (let k = 0; k < drawers; k++) {
-      parts.push(<B key={`dr${k}`} p={[0, plinth + dh * k + dh / 2, d / 2 - 0.009]} s={[l - gap * 2, dh - gap * 2, 0.018]} m={front} r={EDGE} />)
+      parts.push(<B key={`dr${k}`} p={[0, plinth + dh * k + dh / 2, d / 2 - 0.009]} s={[l - gap * 2, dh - gap * 2, 0.018]} m={F(l, dh)} r={EDGE} />)
       parts.push(<B key={`dh${k}`} p={[0, plinth + dh * (k + 1) - 0.05, d / 2 + 0.012]} s={[Math.min(0.3, l * 0.4), 0.012, 0.02]} m={M.metal()} r={0.004} />)
     }
   } else {
     const rows: [number, number][] = loft > 0.2 && ch - loft > 0.8 ? [[plinth, ch - loft - gap], [plinth + ch - loft + gap, loft - gap]] : [[plinth, ch]]   // loft shutters above
     rows.forEach(([y0, rh], ri) => { for (let k = 0; k < n; k++) {
       const w = l / n, x = -l / 2 + w * k + w / 2
-      parts.push(<B key={`d${ri}-${k}`} p={[x, y0 + rh / 2, d / 2 - 0.009]} s={[w - gap * 2, rh - gap * 2, 0.018]} m={front} r={EDGE} />)
+      parts.push(<B key={`d${ri}-${k}`} p={[x, y0 + rh / 2, d / 2 - 0.009]} s={[w - gap * 2, rh - gap * 2, 0.018]} m={F(w, rh)} r={EDGE} />)
       if (handle === 'none' || (ri === 1 && handle !== 'profile')) continue
       const edgeX = x + (k % 2 === 0 ? w / 2 - 0.02 : -w / 2 + 0.02)
       if (handle === 'profile') {                                         // slim aluminium G-profile along the shutter edge
@@ -57,7 +60,7 @@ function Cabinet({ l, d, h, body, front, plinth = 0, handle = 'bar', doors, draw
 function Bed({ l, d, h, colour }: P) {
   // upholstered bed: base on a recessed plinth, mattress, duvet draping over the sides, throw at the foot, pillows + cushions,
   // channel-tufted headboard — the way a hotel / studio bed is dressed in a render
-  const head = M.fabric(colour ?? '#8a7f74'), base = 0.3, mat = 0.22, top = base + mat, H = Math.max(h, 0.95)
+  const sk = useSkin(), head = sk.fabric?.(l, Math.max(h, 0.95)) ?? M.fabric(colour ?? '#8a7f74'), base = 0.3, mat = 0.22, top = base + mat, H = Math.max(h, 0.95)
   const ch = Math.max(5, Math.round(l / 0.16)), cw = (l + 0.04) / ch
   return <>
     <B p={[0, 0.04, 0.02]} s={[l - 0.12, 0.08, d - 0.16]} m={M.black()} />
@@ -77,7 +80,7 @@ function Wardrobe({ l, d, h, colour }: P) {
 }
 function Sofa({ l, d, h, colour }: P) {
   // frame on slim legs, rounded arms, seat cushions with seams, slightly reclined back cushions, two scatter cushions
-  const f = M.fabric(colour ?? '#7d8794'), seatH = 0.44, arm = Math.min(0.2, l * 0.1), n = Math.max(1, Math.round((l - 2 * arm) / 0.7))
+  const sk = useSkin(), f = sk.fabric?.(l, d) ?? M.fabric(colour ?? '#7d8794'), seatH = 0.44, arm = Math.min(0.2, l * 0.1), n = Math.max(1, Math.round((l - 2 * arm) / 0.7))
   const cw = (l - 2 * arm) / n, H = Math.max(h, 0.78)
   return <>
     <B p={[0, 0.25, 0]} s={[l, 0.2, d]} m={f} r={0.05} />
@@ -91,18 +94,18 @@ function Sofa({ l, d, h, colour }: P) {
 }
 function Armchair({ l, d, h, colour }: P) { return <Sofa l={l} d={d} h={h} colour={colour ?? '#2f6f73'} /> }
 function Table({ l, d, h, colour, round = false }: P & { round?: boolean }) {
-  const top = finish('wood', colour, '#6b4226')
+  const top = useSkin().wood?.(l, d) ?? finish('wood', colour, '#6b4226')
   return <>
     {round ? <C p={[0, h - 0.02, 0]} r={Math.min(l, d) / 2} h={0.04} m={top} seg={40} /> : <B p={[0, h - 0.02, 0]} s={[l, 0.04, d]} m={top} r={0.008} />}
     {legs4(l, d, h - 0.04, 0.07, 0.022, top)}
   </>
 }
 function CoffeeTable({ l, d, h, colour }: P) {
-  const top = finish('wood', colour, '#9a6b3f')
+  const top = useSkin().wood?.(l, d) ?? finish('wood', colour, '#9a6b3f')
   return <><B p={[0, h - 0.025, 0]} s={[l, 0.05, d]} m={top} r={0.015} /><B p={[0, 0.1, 0]} s={[l - 0.1, 0.02, d - 0.1]} m={top} />{legs4(l, d, h - 0.05, 0.05, 0.02, M.black())}</>
 }
 function Chair({ l, d, h, colour }: P) {
-  const w = finish('wood', colour, '#6b4226'), seat = 0.46
+  const w = useSkin().wood?.(l, d) ?? finish('wood', colour, '#6b4226'), seat = 0.46
   return <>
     <B p={[0, seat, 0]} s={[l, 0.04, d]} m={w} r={0.01} />
     <B p={[0, seat + 0.03, 0.01]} s={[l - 0.04, 0.04, d - 0.06]} m={M.fabric('#b9ad9c')} r={0.015} />
@@ -231,7 +234,10 @@ function Pooja({ l, d, h, colour }: P) {
 }
 
 /** Pick a model from the category (catalogue categories, case-insensitive); unknown categories get a generic cabinet. */
-export function FurnitureModel({ category, l, d, h, colour, name }: P & { category: string }) {
+export function FurnitureModel({ skin, ...rest }: P & { category: string; skin?: Skin }) {
+  return <SkinCtx.Provider value={skin ?? {}}><Model {...rest} /></SkinCtx.Provider>
+}
+function Model({ category, l, d, h, colour, name }: P & { category: string }) {
   const c = (category || '').toLowerCase(), p = { l, d, h, colour, name }
   if (c === 'bed') return <Bed {...p} />
   if (c === 'wardrobe') return <Wardrobe {...p} />

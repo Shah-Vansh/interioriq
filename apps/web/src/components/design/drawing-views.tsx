@@ -8,6 +8,7 @@ import { DocRow, fitScale, fmtDate } from '@/lib/ops'
 import { ProjectRoomPicker } from '@/components/shared/project-room-picker'
 import { Opening, OpeningsSvg } from '@/components/survey/openings-card'
 import { fitLabel } from '@/lib/plan-label'
+import { HdRenderPanel } from '@/components/design/hd-render'
 import type { Pt, Structure } from '@/lib/room-shell'
 import { OutlineSvg, StructuresSvg } from '@/components/survey/shell-svg'
 import { Alert, btn, Card, ctl, Empty, Ok, PageHeader, Pill, Table, useAction, useLoad } from '@/components/ui/kit'
@@ -180,6 +181,7 @@ export function MediaGallery({ category, title, subtitle }: { category: 'SITE_PH
   return <div className="space-y-5 max-w-[1300px]"><PageHeader title={title} subtitle={subtitle}>
     <label className={btn.primary + ' cursor-pointer'}><Upload className="w-3.5 h-3.5" />Upload images<input type="file" accept="image/png,image/jpeg" multiple className="hidden" aria-label="Upload images" onChange={e => { upload(e.target.files); e.target.value = '' }} disabled={!sel.projectId} /></label></PageHeader>
     <ProjectRoomPicker onChange={s => setSel({ projectId: s.projectId, roomId: s.roomId })} />
+    {category === 'RENDER' && sel.roomId && <HdRenderPanel roomId={sel.roomId} onDone={reload} />}
     {(error || a.error) && <Alert>{error || a.error}</Alert>}{a.ok && <Ok>{a.ok}</Ok>}
     {!data ? <Empty>Pick a project.</Empty> : data.length === 0 ? <Empty>No images yet.</Empty> :
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3" data-testid="gallery">{data.map(d => <figure key={d.id} className="bg-white border border-stone-200 rounded-lg overflow-hidden shadow-sm">

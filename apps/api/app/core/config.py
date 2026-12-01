@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     BACKUP_DIR: str = "../../backups"       # keep it OUTSIDE the web root; with several servers use a shared/network folder
     BACKUP_DAILY: bool = True               # one automatic backup per (company-local) day, after BACKUP_HOUR
     BACKUP_HOUR: int = 2                    # local hour (COMPANY_UTC_OFFSET_MIN) after which the daily backup runs
+    BLENDER_PATH: str = ""                  # M44 HD renders: blender.exe (else tools/blender-*/blender.exe is found automatically)
+    RENDER_ASSETS: str = ""                 # M44: Poly Haven texture / sky / decor pack (python -m app.render_assets fetch); default tools/assets
+    RENDER_WORKER: bool = True              # M44: one background thread renders queued HD images (false in tests)
     BACKUP_KEEP: int = 14                   # automatic backups kept (older ones deleted); manual and uploaded backups are never auto-deleted
     COMPANY_UTC_OFFSET_MIN: int = 330     # local time for "today"/"overdue" (India = +5:30). A fixed offset: Windows often lacks tz data            # background email sender (tests turn it off and drive the outbox directly)   # used in messages to link clients to their portal
     PDF_FONT_PATH: str = ""               # optional .ttf to force a font; empty = auto (services/pdf_fonts.py finds one with ₹ + Gujarati + Hindi)

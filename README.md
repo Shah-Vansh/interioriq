@@ -7,6 +7,10 @@ manufacturing → delivery → installation → QC → handover, on real data.
 - CRM with lead follow-ups (email + WhatsApp reminders), client portal, project teams and role-based access
 - Room survey with OCR of drawings (PDF text layer / RapidOCR), doors & windows
 - Rule-based layouts for bedroom, living, dining, kitchen, study, bathroom and utility, validated with Shapely; a design chat adjusts them
+- HD renders with Blender (free, optional): studio-quality images of a room's saved design — real light bounce, marble, wood,
+  fabric, draped bedding, decor — rendered in the background (`python -m app.render_assets fetch` for the free CC0 material pack)
+- Designer workflow: Start here (all rooms in feet-inches + site photos), three design options per room, colours & laminates —
+  upload laminate / veneer / fabric sheets and see them on the furniture in 3D; drawings print the maker and shade code
 - Whole-home design: every room type (verandah, foyer, living, dining, kitchen, bedrooms, bathrooms, wash area, pooja, store), one style for
   the whole home (feature walls, ceilings, floors, curtains, decor), rooms on one house plan, the whole home in 3D, a design presentation PDF
 - Realistic 3D editor (React Three Fiber) with free rotation, colours, sunlight, ambient occlusion and path-traced photo renders;

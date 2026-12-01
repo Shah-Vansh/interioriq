@@ -18,6 +18,9 @@ import { Camera, Lightbulb, PersonStanding, Sparkles, Sun } from 'lucide-react'
 import { FurnitureModel } from '@/components/design/three/models'
 import { Lighting, PhotoRender, RealisticFx, RealisticRoom, eyePoint, facing, isNight } from '@/components/design/three/scene'
 import type { Shell } from '@/lib/room-shell'
+import { HdRenderPanel } from '@/components/design/hd-render'
+import { Drawer } from '@/components/ui/kit'
+import { roomSkins, skinFor, useMaterialTextures, type Assign, type LibMat, type Skin } from '@/components/design/three/skins'
 import { M } from '@/components/design/three/materials'
 
 const COLOURS: Record<string, string> = { Bed: '#b45309', Wardrobe: '#78716c', Study: '#0e7490', Sofa: '#6d28d9', Chair: '#65a30d' }
@@ -51,8 +54,8 @@ function RoomShell({ L, W, H }: { L: number; W: number; H: number }) {
   )
 }
 
-function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room }: {
-  o: Obj; selected: boolean; flagged: boolean; realistic: boolean; room: { L: number; W: number }
+function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room, skin }: {
+  o: Obj; selected: boolean; flagged: boolean; realistic: boolean; room: { L: number; W: number }; skin?: Skin
   onDown: (id: string, p: THREE.Vector3) => void; onMove: (p: THREE.Vector3) => void; onUp: () => void
 }) {
   const [x, y, z] = toThree(o)
@@ -75,7 +78,7 @@ function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room
         {(!realistic || selected) && <Edges color={selected ? '#f59e0b' : '#44403c'} />}
       </mesh>
       {f && <group position={[0, -displayHeight(o) / 2000, 0]} rotation={[0, f.yaw, 0]}>
-        <FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={Math.max(o.height, 20) / 1000} colour={o.colour} /></group>}
+        <FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={Math.max(o.height, 20) / 1000} colour={o.colour} skin={skin} /></group>}
       {realistic && flagged && <mesh material={M.red()}><boxGeometry args={[o.length / 1000 + 0.02, displayHeight(o) / 1000 + 0.02, o.width / 1000 + 0.02]} /></mesh>}
       {(!realistic || selected) && <Html center position={[0, displayHeight(o) / 2000 + 0.12, 0]} style={{ pointerEvents: 'none' }}>
         <div className={cn('text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap shadow-sm', selected ? 'bg-amber-600 text-white font-semibold' : 'bg-white/80 text-stone-700')}>{o.name}</div>
@@ -105,6 +108,10 @@ export function Editor3D() {
   const [finishes, setFinishes] = useState<DesignDetail['finishes']>(null)   // the room's design concept (drawn in Realistic view)
   const canvasWrap = useRef<HTMLDivElement>(null)
   const [ops, setOps] = useState<{ id: string; kind: string; wall: string; offset: number; width: number; height: number; sill: number }[]>([])
+  const [assign, setAssign] = useState<Assign | null>(null)               // M43: the room's colours & laminates
+  const [lib, setLib] = useState<LibMat[]>([])
+  useEffect(() => { api.get<{ materials: LibMat[] }>('/materials?archived=true').then(r => setLib(r.materials)).catch(() => {}) }, [])
+  const tex = useMaterialTextures(assign, lib)
   const [shell, setShell] = useState<Shell | null>(null)               // M41: room outline, sloped ceiling, beams/columns
   useEffect(() => { setOps([]); setShell(null); if (sel.roomId) api.get<{ openings: typeof ops; shape: Shell | null }>(`/rooms/${sel.roomId}/openings`).then(r => { setOps(r.openings); setShell(r.shape ?? null) }).catch(() => {}) }, [sel.roomId])
   const [dims, setDims] = useState<{ L: number; W: number; H: number } | null>(null)
@@ -143,7 +150,7 @@ export function Editor3D() {
       setDims({ L, W, H: get('ceiling') ?? 2750 }); setVersions(vs)
       if (vs.length) {
         const d = await api.get<DesignDetail>(`/rooms/${sel.roomId}/designs/latest`)
-        setHist(createHistory(d.objects)); setSavedJson(JSON.stringify(d.objects)); setLoadedVersion(d.version); setFinishes(d.finishes ?? null)
+        setHist(createHistory(d.objects)); setSavedJson(JSON.stringify(d.objects)); setLoadedVersion(d.version); setFinishes(d.finishes ?? null); setAssign(d.materials ?? null)
       }
     } catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'Failed to load room' }) }
   }, [sel.roomId])
@@ -237,12 +244,13 @@ export function Editor3D() {
     if (dirty && !confirm('Discard unsaved changes and load this version?')) return
     try {
       const d = await api.get<DesignDetail>(`/rooms/${sel.roomId}/designs/${v}`)
-      setHist(createHistory(d.objects)); setSavedJson(JSON.stringify(d.objects)); setLoadedVersion(d.version); setSelectedId(null); setMsg(null); setFinishes(d.finishes ?? null)
+      setHist(createHistory(d.objects)); setSavedJson(JSON.stringify(d.objects)); setLoadedVersion(d.version); setSelectedId(null); setMsg(null); setFinishes(d.finishes ?? null); setAssign(d.materials ?? null)
     } catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'Load failed' }) }
   }
   // photo render (path traced): quality = samples per pixel; the camera holds still while it renders
   const [photo, setPhoto] = useState<{ target: number; scale: number; n: number; done: boolean } | null>(null)
   const [quality, setQuality] = useState('good')
+  const [hd, setHd] = useState(false)
   const QUALITY: Record<string, { samples: number; scale: number }> = { draft: { samples: 96, scale: 0.75 }, good: { samples: 256, scale: 1 }, best: { samples: 800, scale: 1 } }
   const startPhoto = () => { setSelectedId(null); setMsg(null); setPhoto({ target: QUALITY[quality].samples, scale: QUALITY[quality].scale, n: 0, done: false }) }
   const snapshot = async () => {
@@ -297,8 +305,12 @@ export function Editor3D() {
           </select>)}
         {dirty && <span className="text-[11px] text-amber-700 font-medium">● Unsaved</span>}
         <button className={cn(tbtn, 'border-stone-200')} onClick={snapshot} disabled={!dims || !sel.projectId} title="Save this view as a render (Design → Renders)"><Camera className="w-3.5 h-3.5" />Snapshot</button>
+        <button className={cn(tbtn, 'border-amber-300 bg-amber-50 text-amber-900')} onClick={() => setHd(true)} disabled={!sel.roomId} title="Studio-quality render of the saved design (Blender)"><Camera className="w-3.5 h-3.5" />HD render</button>
         <button className={cn(tbtn, 'bg-stone-900 text-white border-stone-900 hover:bg-stone-800')} onClick={save} disabled={!dims || objects.length === 0 || !dirty}><Save className="w-3.5 h-3.5" />Save version</button>
       </div>
+      {hd && sel.roomId && <Drawer label="HD render" title="HD render" onClose={() => setHd(false)} wide>
+        {dirty && <p className="text-xs text-amber-800 mb-2">You have unsaved changes — the HD render uses the last SAVED version. Save first to include them.</p>}
+        <HdRenderPanel roomId={sel.roomId} /></Drawer>}
       {msg && <p className={cn('text-xs px-4 py-1.5 border-b', msg.ok ? 'text-green-700 bg-green-50 border-green-200' : 'text-red-600 bg-red-50 border-red-200')}>{msg.text}</p>}
 
       {!sel.roomId ? <p className="p-8 text-sm text-stone-500">Pick a room. Create projects and rooms under Projects and Survey → Rooms.</p>
@@ -330,7 +342,7 @@ export function Editor3D() {
             <Canvas key={realistic ? 'real' : 'quick'} frameloop="demand" shadows={realistic ? 'soft' : false} dpr={[1, 2]} gl={{ preserveDrawingBuffer: true, antialias: true }} camera={{ fov: 45, near: 0.1, far: 100 }} onPointerMissed={() => setSelectedId(null)}>
               {realistic ? <>
                 <Lighting L={dims.L / 1000} W={dims.W / 1000} H={dims.H / 1000} hour={hour} />
-                <RealisticRoom L={dims.L / 1000} W={dims.W / 1000} H={dims.H / 1000} ops={ops} hour={hour} lightsOn={lightsOn} wet={['BATHROOM', 'UTILITY', 'KITCHEN', 'WASH_AREA'].includes(sel.roomType)} finishes={finishes} shell={shell} />
+                <RealisticRoom L={dims.L / 1000} W={dims.W / 1000} H={dims.H / 1000} ops={ops} hour={hour} lightsOn={lightsOn} wet={['BATHROOM', 'UTILITY', 'KITCHEN', 'WASH_AREA'].includes(sel.roomType)} finishes={finishes} shell={shell} skins={roomSkins(assign, lib, tex, dims.L / 1000, dims.W / 1000)} roomType={sel.roomType} fan={(() => { const b = objects.find(o => o.category === 'Bed'); return b ? [(b.x + b.length / 2) / 1000, -(b.y + b.width / 2) / 1000] as [number, number] : undefined })()} />
                 {photo ? <PhotoRender samples={photo.target} scale={photo.scale} onProgress={n => setPhoto(p => p && { ...p, n })} onDone={() => setPhoto(p => p && { ...p, done: true })} /> : <RealisticFx />}
               </> : <>
                 <color attach="background" args={['#f0ece6']} />
@@ -339,7 +351,7 @@ export function Editor3D() {
                 <Openings3D ops={ops} L={dims.L} W={dims.W} />
               </>}
               <CameraRig view={view} L={dims.L} W={dims.W} eye={eye} />
-              {objects.map(o => <Furniture key={o.id} o={o} selected={o.id === selectedId} flagged={flagged.has(o.id)} onDown={onDown} onMove={onMove} onUp={endDrag} realistic={realistic} room={dims} />)}
+              {objects.map(o => <Furniture key={o.id} o={o} selected={o.id === selectedId} flagged={flagged.has(o.id)} onDown={onDown} onMove={onMove} onUp={endDrag} realistic={realistic} room={dims} skin={realistic ? skinFor(o.category, assign, lib, tex, o.colour) : undefined} />)}
               <OrbitControls key={view} makeDefault target={view === 'eye' && eye ? eye.target : [dims.L / 2000, 0, -dims.W / 2000]} enabled={!dragging && !photo} enableRotate={view !== 'top'} enableDamping dampingFactor={0.08}
                 maxPolarAngle={view === 'eye' ? Math.PI * 0.62 : Math.PI / 2 - 0.02} minDistance={view === 'eye' ? 0.3 : 0.5} />
             </Canvas>

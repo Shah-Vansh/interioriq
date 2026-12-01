@@ -11,11 +11,12 @@ import { FurnitureModel } from '@/components/design/three/models'
 import { Lighting, RealisticFx, RealisticRoom, eyePoint, facing, isNight } from '@/components/design/three/scene'
 import { Finishes } from '@/components/design/three/finishes'
 import { openingSpan, type Shell } from '@/lib/room-shell'
+import { roomSkins, skinFor, useMaterialTextures, type Assign, type LibMat, type Skin } from '@/components/design/three/skins'
 
 interface Obj { id: string; name: string; category: string; x: number; y: number; length: number; width: number; height: number; z?: number; rotation?: number; colour?: string | null }
 interface Op { id: string; kind: string; wall: string; offset: number; width: number; height: number; sill: number }
 interface PlanRoom { id: string; name: string; room_type: string; x: number | null; y: number | null; level: number; L: number | null; W: number | null; H: number | null
-  placed: boolean; openings: Op[]; objects: Obj[]; finishes: (Finishes & { style_label?: string; idea?: string; ceiling?: { type: string; label?: string }; floor?: { kind: string; tone: string; label?: string }; accent?: Finishes['accent'] }) | null; design_version: number | null; shell?: Shell | null }
+  placed: boolean; openings: Op[]; objects: Obj[]; finishes: (Finishes & { style_label?: string; idea?: string; ceiling?: { type: string; label?: string }; floor?: { kind: string; tone: string; label?: string }; accent?: Finishes['accent'] }) | null; design_version: number | null; shell?: Shell | null; materials?: Assign | null }
 interface Plan { rooms: PlanRoom[]; warnings: string[]; bounds: { x0: number; y0: number; x1: number; y1: number } | null; unmeasured: string[]; wall_mm: number }
 interface Styles { styles: Record<string, { label: string; idea: string; palette: Record<string, string>; floor: string }>; accent_types: Record<string, string>; ceilings: Record<string, string>; floors: Record<string, string> }
 const WET = ['BATHROOM', 'UTILITY', 'KITCHEN', 'WASH_AREA']
@@ -184,15 +185,18 @@ function PlanTab({ pid, plan, setPlan, can }: { pid: string; plan: Plan; setPlan
 }
 
 // ── Whole home in 3D ─────────────────────────────────────────────────────────
-function HomeFurniture({ o, room }: { o: Obj; room: { L: number; W: number } }) {
+function HomeFurniture({ o, room, skin }: { o: Obj; room: { L: number; W: number }; skin?: Skin }) {
   const f = facing(o, room.L, room.W), h = Math.max(o.height, 20)
   return <group position={[(o.x + o.length / 2) / 1000, (o.z ?? 0) / 1000, -(o.y + o.width / 2) / 1000]} rotation={[0, ((o.rotation ?? 0) * Math.PI) / 180, 0]}>
-    <group rotation={[0, f.yaw, 0]}><FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={h / 1000} colour={o.colour} /></group></group>
+    <group rotation={[0, f.yaw, 0]}><FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={h / 1000} colour={o.colour} skin={skin} /></group></group>
 }
 
 function Home3D({ plan }: { plan: Plan }) {
   const rooms = plan.rooms.filter(r => r.placed && r.L && r.W)
   const [hour, setHour] = useState(10.5); const [lights, setLights] = useState(false); const [look, setLook] = useState('')
+  const { data: libData } = useLoad<{ materials: LibMat[] }>('/materials?archived=true'); const lib = libData?.materials ?? []
+  const allAssign = useMemo(() => Object.assign({}, ...rooms.map(r => Object.fromEntries(Object.entries(r.materials ?? {}).map(([g, v]) => [`${r.id}:${g}`, v])))) as Assign, [rooms])
+  const tex = useMaterialTextures(allAssign, lib)                          // one loader for every room's laminates
   const b = plan.bounds
   const cam = useMemo(() => {
     if (!b) return null
@@ -221,8 +225,8 @@ function Home3D({ plan }: { plan: Plan }) {
         <RealisticFx />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[L / 2, -0.012, -W / 2]} receiveShadow><planeGeometry args={[L + 30, W + 30]} /><meshStandardMaterial color="#d9d4cb" /></mesh>
         {rooms.map(r => <group key={r.id} position={[(r.x! - b.x0) / 1000, 0, -(r.y! - b.y0) / 1000]}>
-          <RealisticRoom L={r.L! / 1000} W={r.W! / 1000} H={(r.H ?? 2750) / 1000} ops={r.openings} hour={hour} lightsOn={lights} wet={WET.includes(r.room_type)} finishes={r.finishes} ground={false} shell={r.shell} />
-          {r.objects.map(o => <HomeFurniture key={o.id} o={o} room={{ L: r.L!, W: r.W! }} />)}
+          <RealisticRoom L={r.L! / 1000} W={r.W! / 1000} H={(r.H ?? 2750) / 1000} ops={r.openings} hour={hour} lightsOn={lights} wet={WET.includes(r.room_type)} finishes={r.finishes} ground={false} shell={r.shell} skins={roomSkins(r.materials, lib, tex, r.L! / 1000, r.W! / 1000)} roomType={r.room_type} fan={(() => { const b = r.objects.find(o => o.category === 'Bed'); return b ? [(b.x + b.length / 2) / 1000, -(b.y + b.width / 2) / 1000] as [number, number] : undefined })()} />
+          {r.objects.map(o => <HomeFurniture key={o.id} o={o} room={{ L: r.L!, W: r.W! }} skin={skinFor(o.category, r.materials, lib, tex, o.colour)} />)}
         </group>)}
       </Canvas>
     </div>

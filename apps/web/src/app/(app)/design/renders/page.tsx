@@ -1,2 +1,2 @@
 import { MediaGallery } from '@/components/design/drawing-views'
-export default function Page() { return <MediaGallery category="RENDER" title="Renders" subtitle="Snapshots saved from the 3D editor (Snapshot button) and any renders you upload. Photo-real rendering needs Blender, which is optional and not installed." /> }
+export default function Page() { return <MediaGallery category="RENDER" title="Renders" subtitle="HD renders (Blender, studio quality), photo renders and snapshots from the 3D editor, and any renders you upload." /> }

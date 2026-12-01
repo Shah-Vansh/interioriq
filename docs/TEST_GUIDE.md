@@ -86,6 +86,12 @@ Follow the parts in order: each part uses data created in the one before, so by 
 
 ## Part 5 — Design: AI Designer, chat, 3D editor, drawings
 
+- [ ] **Design Studio → Start here**: create a project, add rooms with sizes in feet-inches (`14'0"` × `12'6"`) and a site photo → *chips show each room's size; steps 3–6 show progress*
+- [ ] **Design Options**: pick the bedroom → **Show 3 design options** → *three cards, different styles, tiers and (usually) layouts, each with plan, colours and price* → **3D** on each → **Use this design**
+- [ ] **Colours & Laminates → Material library**: add a laminate with its shade code, brand, finish and a photo of the sheet → *card shows the photo*
+- [ ] **Room finishes**: pick the bedroom → Wardrobe shutters = that laminate, Bed = a colour → *3D preview shows the sheet on the shutters before saving* → **Save for this room**
+- [ ] **Design → Renders** (or **HD render** in the 3D editor): pick the bedroom → View *Facing the feature wall*, Quality *Draft* → **Start HD render** → *queue shows Running with progress; after some minutes the image appears in Renders* (needs Blender in `tools/`)
+- [ ] **Save for every room** with a floor colour → *message lists the rooms*; Working drawings PDF → *FINISH SCHEDULE sheet + "SHUTTERS: …" on the wardrobe sheet*
 - [ ] **Design Studio → AI Designer**: pick the bedroom → **Generate** → *bed + wardrobe placed, reasons listed, valid ✓*
 - [ ] **Design chat**: type `cheaper and no dresser, under 3 lakh` → *layout regenerates; reply says what changed and the total*
 - [ ] Ask `which wardrobes under 1 lakh?` → *list from your catalogue with prices*
