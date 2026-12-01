@@ -1,6 +1,6 @@
 """Real-browser test of M43: Start here (new project, rooms with feet-inch sizes + a site photo), Design options (three designs, use one),
 Colours & laminates (upload a laminate sheet to the library, put it on the wardrobe shutters with a live 3D preview, save; same colour for every
-room), and the working drawings printing the laminate's name and code."""
+room), and the working drawings printing the laminate's name and code; M46: the CAD pack ZIP and HD photos of every room in one click."""
 import os, sys, tempfile, time
 import httpx
 import pypdfium2 as pdfium
@@ -96,6 +96,24 @@ with sync_playwright() as p:
     check("working drawings print the laminate name + code", f"Walnut Royale {RUN}" in t and f"WR-{RUN}" in t and "FINISH SCHEDULE" in t.upper())
     page.goto(f"{WEB}/design/setup"); page.wait_for_selector("[data-step='5']")
     check("Start here shows the progress", "2 of 2 room(s) designed" in page.inner_text("main") and "have their finishes chosen" in page.inner_text("main"))
+
+    # 5 · M46 hand-off in one click: the CAD pack (every room's DXFs + plan + drawings) and HD photos of every room
+    import io, zipfile
+    with page.expect_download() as dl: page.get_by_role("button", name="CAD pack — every room (ZIP)").click()
+    z = zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())); names = z.namelist()
+    check("CAD pack has 7 DXFs per designed room", all(sum(1 for n in names if n.startswith(f + "/") and n.endswith(".dxf")) == 7 for f in ("Master_bedroom", "Kitchen")), str(names[:6]))
+    check("CAD pack has the working drawings + an index", "working-drawings.pdf" in names and "INDEX.txt" in names)
+    if c.get(f"{API}/hd-render/status", headers=H).json()["ready"]:
+        page.get_by_label("View From a corner").check(); page.get_by_role("button", name="Render every room").click()
+        page.wait_for_selector("text=4 render(s) queued")
+        page.wait_for_selector("[data-testid=render-counts]:has-text('4 waiting')")
+        check("every room queued for HD photos (2 rooms × 2 views)", page.locator("[data-testid=home-renders] [data-job=QUEUED]").count() == 4)
+        page.get_by_role("button", name="Render every room").click(); page.wait_for_selector("text=Nothing new to render")
+        check("rooms already queued are not queued twice", "already queued" in page.inner_text("[data-testid=home-renders]"))
+        for j in c.get(f"{API}/projects/{pid}/hd-renders", headers=H).json():
+            if j["status"] == "QUEUED": c.post(f"{API}/render-jobs/{j['id']}/cancel", headers=H)
+    else: print("SKIP HD photos of every room (Blender not installed)")
+    page.screenshot(path=os.path.join(SHOTS, "handoff.png"), full_page=True)
     check("no page errors", not problems, "; ".join(problems[:5]))
     br.close()
 

@@ -17,7 +17,7 @@ if [ "$API_PORT" != "8000" ]; then export NEXT_PUBLIC_API_URL="http://localhost:
 # CELERY=1 bash e2e/run.sh: background jobs (OCR, email) go to a real Celery worker on a free database broker (sqla+sqlite), started here.
 export TASK_BACKEND=thread IQ_TASK_BACKEND=thread
 # uploads + backups of the test run go to throwaway folders, never the real storage/ or backups/
-TMPD=$(mktemp -d); export STORAGE_PATH="$TMPD/storage" BACKUP_DIR="$TMPD/backups" BACKUP_DAILY=false
+TMPD=$(mktemp -d); export STORAGE_PATH="$TMPD/storage" BACKUP_DIR="$TMPD/backups" BACKUP_DAILY=false RENDER_WORKER=false   # HD renders are queued in the tests, never rendered
 if [ "$CELERY" = "1" ]; then export TASK_BACKEND=celery IQ_TASK_BACKEND=celery CELERY_BROKER_URL=sqla+sqlite:///./e2e-broker.db; rm -f "$ROOT/apps/api/e2e-broker.db"; fi
 cd "$ROOT/apps/api"
 SMTP_HOST=127.0.0.1 SMTP_PORT=2525 SMTP_SECURITY=none SMTP_FROM="InteriorIQ Studio <studio@interioriq.test>" DATABASE_URL=sqlite:///./e2e.db python3 -m uvicorn app.main:app --port $API_PORT >/tmp/iq_api.log 2>&1 &  API=$!

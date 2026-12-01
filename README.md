@@ -12,7 +12,8 @@ manufacturing → delivery → installation → QC → handover, on real data.
 - HD renders with Blender (free, optional): studio-quality images of a room's saved design — real light bounce, marble, wood,
   fabric, draped bedding, decor — rendered in the background (`python -m app.render_assets fetch` for the free CC0 material pack)
 - Designer workflow: Start here (all rooms in feet-inches + site photos), three design options per room, colours & laminates —
-  upload laminate / veneer / fabric sheets and see them on the furniture in 3D; drawings print the maker and shade code
+  upload laminate / veneer / fabric sheets and see them on the furniture in 3D; drawings print the maker and shade code;
+  then one CAD pack (every room's DXFs + house plan + working drawings) and HD photos of every room in one click
 - Whole-home design: every room type (verandah, foyer, living, dining, kitchen, bedrooms, bathrooms, wash area, pooja, store), one style for
   the whole home (feature walls, ceilings, floors, curtains, decor), rooms on one house plan, the whole home in 3D, a design presentation PDF
 - Realistic 3D editor (React Three Fiber) with free rotation, colours, sunlight, ambient occlusion and path-traced photo renders;

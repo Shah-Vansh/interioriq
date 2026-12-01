@@ -58,3 +58,43 @@ export function HdRenderPanel({ roomId, onDone }: { roomId: string; onDone?: () 
       </div></div>)}</div>}
   </div>
 }
+
+// M46 the whole home at once: queue an HD render of every designed room (rooms already rendered for their latest design are skipped)
+// and watch them come in, room by room.
+export function HomeRenderPanel({ projectId }: { projectId: string }) {
+  const role = useRole(); const can = hasRole(role, ['ADMIN', 'PROJECT_MANAGER', 'INTERIOR_DESIGNER'])
+  const { data: st } = useLoad<Status>('/hd-render/status')
+  const { data: jobs, reload } = useLoad<Job[]>(projectId ? `/projects/${projectId}/hd-renders` : null, [projectId])
+  const [views, setViews] = useState<string[]>(['front']); const [quality, setQuality] = useState('draft')
+  const a = useAction()
+  const busy = (jobs ?? []).some(j => j.status === 'QUEUED' || j.status === 'RUNNING')
+  useEffect(() => { if (!busy) return; const t = setInterval(() => { reload() }, 5000); return () => clearInterval(t) }, [busy, reload])
+  const count = (s: string) => (jobs ?? []).filter(j => j.status === s).length
+  const start = () => a.run('all', async () => {
+    const r = await api.post<{ queued: Job[]; skipped: { room: string; view?: string; reason: string }[] }>(`/projects/${projectId}/hd-render-all`, { views, quality })
+    await reload()
+    const why = r.skipped.map(s => `${s.room}${s.view ? ` (${VIEW[s.view] ?? s.view})` : ''}: ${s.reason}`).join(' · ')
+    if (!r.queued.length) throw new Error(`Nothing new to render. ${why}`)
+    a.setOk(`${r.queued.length} render(s) queued — they keep going if you leave this page.${why ? ` Skipped: ${why}` : ''}`) })
+  const toggle = (v: string) => setViews(vs => vs.includes(v) ? (vs.length > 1 ? vs.filter(x => x !== v) : vs) : [...vs, v])
+  return <div className="space-y-3" data-testid="home-renders">
+    {st && !st.ready && <Alert>{st.message}</Alert>}
+    {can && st?.ready && <div className="flex flex-wrap gap-3 items-end text-xs">
+      <div className="space-y-0.5"><span className="block text-stone-500">Views of each room</span><div className="flex gap-3 pb-1">
+        {Object.entries(VIEW).map(([k, v]) => <label key={k} className="flex items-center gap-1"><input type="checkbox" checked={views.includes(k)} onChange={() => toggle(k)} aria-label={`View ${v}`} />{v}</label>)}</div></div>
+      <label className="space-y-0.5"><span className="block text-stone-500">Quality</span><select aria-label="Home render quality" value={quality} onChange={e => setQuality(e.target.value)} className="border border-stone-200 rounded px-2 py-1.5 bg-white">
+        {Object.entries(QUAL).map(([k, v]) => <option key={k} value={k}>{v}{st.qualities[k] ? ` · ${st.qualities[k]}` : ''}</option>)}</select></label>
+      <button onClick={start} disabled={!projectId || !!a.busy} className={btn.primary}>{a.busy === 'all' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Clapperboard className="w-3.5 h-3.5" />}Render every room</button>
+    </div>}
+    {a.error && <Alert>{a.error}</Alert>}{a.ok && <Ok>{a.ok}</Ok>}
+    {(jobs ?? []).length > 0 && <>
+      <p className="text-xs text-stone-500" data-testid="render-counts">{count('DONE')} done · {count('RUNNING')} rendering · {count('QUEUED')} waiting{count('FAILED') ? ` · ${count('FAILED')} failed` : ''}</p>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{(jobs ?? []).filter(j => j.status !== 'CANCELLED').slice(0, 16).map(j => <div key={j.id} className="text-xs space-y-1" data-job={j.status}>
+        <div className="rounded overflow-hidden">{j.document_id ? <AuthImage docId={j.document_id} alt={`${j.room} ${j.view}`} /> :
+          <div className="h-24 bg-stone-100 flex items-center justify-center text-[11px] text-stone-400">{j.status === 'RUNNING' ? <Loader2 className="w-4 h-4 animate-spin" /> : j.status.toLowerCase()}</div>}</div>
+        <p className="font-medium truncate">{j.room} · {VIEW[j.view] ?? j.view} <Pill tone={TONE[j.status]} label={j.status.toLowerCase()} /></p>
+        <div className="flex gap-1.5">{j.status === 'QUEUED' && can && <button onClick={() => a.run(j.id, async () => { await api.post(`/render-jobs/${j.id}/cancel`); await reload() })} className={btn.small}><X className="w-3 h-3" />Cancel</button>}
+          {j.document_id && <button onClick={() => downloadFile(`/documents/${j.document_id}/file`, `${(j.room ?? 'room').replace(/\s+/g, '-')}-${j.view}.jpg`).catch(() => {})} className={btn.small}>Full size</button>}</div>
+      </div>)}</div></>}
+  </div>
+}

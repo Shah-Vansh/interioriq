@@ -144,12 +144,13 @@ from app.routers.backups import router as backups_router
 from app.routers.exports import router as exports_router
 from app.routers.homeplan import router as homeplan_router
 from app.routers.concept import router as concept_router
+from app.routers.handoff import router as handoff_router
 from app.services import access, jobs
 app = FastAPI(title="InteriorIQ API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.ALLOWED_ORIGINS, allow_origin_regex=settings.ALLOWED_ORIGIN_REGEX, allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 # M22: every route passes the project-access guard (a no-op unless 'Limit staff to their projects' is on)
 for _r in (router, documents_router, estimation_router, crm_router, catalogue_router, operations_router, insights_router, admin_router, portal_router, drawings_router,
-           invoices_router, notifications_router, profit_router, payables_router, takeoff_router, openings_router, roomshape_router, materials_router, options_router, renders_router, team_router, backups_router, exports_router, homeplan_router, concept_router):
+           invoices_router, notifications_router, profit_router, payables_router, takeoff_router, openings_router, roomshape_router, materials_router, options_router, renders_router, team_router, backups_router, exports_router, homeplan_router, concept_router, handoff_router):
     app.include_router(_r, prefix="/api", dependencies=[Depends(access.guard)])
 
 @app.exception_handler(IntegrityError)

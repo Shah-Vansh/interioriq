@@ -37,6 +37,12 @@ def drawing(rid: str, kind: str, version: int | None = None, db: Session = Depen
 
 @router.get("/rooms/{rid}/drawings/{kind}/dxf")
 def drawing_dxf(rid: str, kind: str, version: int | None = None, wall: str = "NORTH", db: Session = Depends(get_db), user: dict = Depends(require_roles(*STAFF))):
+    name, body = dxf_file(db, rid, kind, version, wall)
+    return Response(body, media_type="application/dxf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def dxf_file(db: Session, rid: str, kind: str, version: int | None = None, wall: str = "NORTH") -> tuple[str, bytes]:
+    """(file name, DXF) of one drawing of a saved design — shared by the per-room download and the whole-home CAD pack."""
     d, L, W, H, objs = _design(db, rid, version); room = db.get(m.Room, rid); sh = room_shape(db, rid)
     if kind in ("ceiling", "electrical"):
         ops = room_openings(db, rid)
@@ -48,7 +54,7 @@ def drawing_dxf(rid: str, kind: str, version: int | None = None, wall: str = "NO
     elif kind == "plan": body = cad.furniture_layout(room.name, L, W, objs, room_openings(db, rid), sh)
     else: raise HTTPException(404, "Unknown drawing")
     name = f"{room.name}-{kind}{'-' + wall.lower() if kind == 'elevation' else ''}-v{d.version}.dxf".replace(" ", "_")
-    return Response(body, media_type="application/dxf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    return name, body if isinstance(body, bytes) else body.encode("utf-8")
 
 
 @router.post("/boqs/{bid}/preview")

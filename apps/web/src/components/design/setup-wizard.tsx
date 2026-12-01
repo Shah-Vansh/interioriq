@@ -1,12 +1,13 @@
 'use client'
 // M43 Start here — the whole job in order, for one home: 1 project · 2 every room with its size (feet-inches or mm) and site photos ·
 // 3 doors, windows, room shape, beams · 4 design options per room (or the whole home in one style) · 5 colours & laminates · 6 drawings,
-// CAD, 3D and the presentation. Each step shows how far the home is (from the server's data) and links to the screen that does it.
+// CAD (one ZIP for the whole home), HD photos of every room in one click, and the presentation. Each step shows how far the home is (from the server's data) and links to the screen that does it.
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Camera, CheckCircle2, Circle, Download, FileText, Loader2, Plus, Ruler } from 'lucide-react'
 import { api, downloadFile, type Project } from '@/lib/api'
 import { parseLength, ftin } from '@/lib/units'
+import { HomeRenderPanel } from '@/components/design/hd-render'
 import { Alert, btn, Card, Empty, Field, hasRole, input, Ok, PageHeader, useAction, useLoad, useRole } from '@/components/ui/kit'
 
 interface PlanRoom { id: string; name: string; room_type: string; L: number | null; W: number | null; H: number | null; openings: unknown[]; design_version: number | null
@@ -103,12 +104,15 @@ export function SetupWizard() {
       <Step n={6} title="Drawings, CAD, 3D and presentation" done={false}>
         <div className="flex gap-2 flex-wrap">
           <button onClick={() => downloadFile(`/projects/${pid}/drawing-set.pdf`, 'working-drawings.pdf').catch(e => a.setError(e.message))} className={btn.primary}><FileText className="w-3.5 h-3.5" />Working drawings (PDF)</button>
+          <button onClick={() => downloadFile(`/projects/${pid}/cad-pack.zip`, 'cad-pack.zip').catch(e => a.setError(e.message))} className={btn.primary}><Download className="w-3.5 h-3.5" />CAD pack — every room (ZIP)</button>
           <button onClick={() => downloadFile(`/projects/${pid}/home-plan.dxf`, 'home-plan.dxf').catch(e => a.setError(e.message))} className={btn.ghost}><Download className="w-3.5 h-3.5" />Whole-house CAD (DXF)</button>
           <button onClick={() => downloadFile(`/projects/${pid}/presentation.pdf`, 'design-presentation.pdf').catch(e => a.setError(e.message))} className={btn.ghost}><Download className="w-3.5 h-3.5" />Client presentation (PDF)</button>
           <Link href="/design/3d" className={btn.ghost}>3D editor + photo render</Link><Link href="/design/home" className={btn.ghost}>Whole home 3D</Link><Link href="/design/cad" className={btn.ghost}>Room CAD files</Link>
         </div>
-        <p className="text-[11px] text-stone-400 mt-2">Place the rooms on the home plan (Home design → Home plan) for the whole-house DXF and the light-detail sheet.</p>
+        <p className="text-[11px] text-stone-400 mt-2">The CAD pack holds every designed room&apos;s plan, ceiling, electrical and 4 wall elevations (DXF), the whole-house plan and the working drawings, with an index.
+          Place the rooms on the home plan (Home design → Home plan) for the whole-house DXF and the light-detail sheet.</p>
       </Step>
+      {designed.length > 0 && <Card title="HD photos of every room"><HomeRenderPanel projectId={pid} /></Card>}
     </>}
     {!projects && <Empty>Loading…</Empty>}
   </div>
