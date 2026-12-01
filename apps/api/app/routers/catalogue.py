@@ -187,6 +187,50 @@ def get_photo(iid: str, size: str = "thumb", db: Session = Depends(get_db), user
     return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
+# ── M45 real 3D models ─────────────────────────────────────────────────────────
+MODEL_WRITE = WRITE + ("INTERIOR_DESIGNER",)                                    # designers maintain the 3D models too
+@router.post("/catalogue/items/{iid}/model")
+async def upload_model(iid: str, file: UploadFile = File(...), db: Session = Depends(get_db), user: dict = Depends(require_roles(*MODEL_WRITE))):
+    """A real 3D model of this product (.glb, or a .zip with .gltf / .obj / .fbx / .dae + textures). Converted to one GLB; renders use it
+    at the item's exact catalogue size."""
+    import anyio
+    from app.services import models3d
+    it = _item(db, iid); data = await file.read(models3d.MAX_BYTES + 1)
+    try: name, dims = await anyio.to_thread.run_sync(lambda: models3d.save(it.id, file.filename or "", data))
+    except models3d.ModelError as e: raise HTTPException(e.status, e.detail)
+    old = it.model_file; it.model_file = name; it.model_dims = " ".join(f"{d:.4f}" for d in dims) if dims else None
+    if it.model_turn is None: it.model_turn = 0
+    it.updated_at = flow.now(); db.commit()
+    if old and old != name: models3d.remove(old)
+    return _out(db, it, user)
+
+
+@router.delete("/catalogue/items/{iid}/model")
+def delete_model(iid: str, db: Session = Depends(get_db), user: dict = Depends(require_roles(*MODEL_WRITE))):
+    from app.services import models3d
+    it = _item(db, iid); old = it.model_file
+    it.model_file = None; it.model_dims = None; db.commit(); models3d.remove(old)
+    return _out(db, it, user)
+
+
+@router.post("/catalogue/items/{iid}/model/turn")
+def turn_model(iid: str, b: dict, db: Session = Depends(get_db), user: dict = Depends(require_roles(*MODEL_WRITE))):
+    """Which way the model faces: degrees (0 / 90 / 180 / 270) to turn it so its FRONT faces the room."""
+    it = _item(db, iid)
+    t = b.get("turn")
+    if t not in (0, 90, 180, 270): raise HTTPException(422, "turn must be 0, 90, 180 or 270")
+    it.model_turn = t; db.commit(); return _out(db, it, user)
+
+
+@router.get("/catalogue/items/{iid}/model")
+def get_model(iid: str, db: Session = Depends(get_db), user: dict = Depends(current_user)):
+    from app.services import models3d
+    if user.get("role") == "CLIENT": raise HTTPException(403, "Not available in the client portal")
+    it = _item(db, iid); p = models3d.path(it.model_file)
+    if not p: raise HTTPException(404, "This item has no 3D model")
+    return FileResponse(p, media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
 @router.patch("/catalogue/items/{iid}")
 def patch_item(iid: str, b: cat.ItemPatch, db: Session = Depends(get_db), user: dict = Depends(require_roles(*WRITE))):
     it = _item(db, iid)

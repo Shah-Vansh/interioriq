@@ -23,6 +23,40 @@ QUALITY = {"draft": {"w": 1280, "h": 720, "samples": 32}, "good": {"w": 1920, "h
 VIEWS = ("front", "corner", "door")
 FLOOR_TEX = {"MARBLE": ("marble_white", 1.6), "STONE": ("marble_tiles", 1.2), "TILE": ("floor_tiles", 1.2), "TERRAZZO": ("terrazzo", 1.2),
              "CONCRETE": ("concrete", 2.0), "WOOD": ("oak_planks", 2.4)}
+# M45: free CC0 default models (Poly Haven) used when a catalogue item has no model of its own — chosen BY THE ROOM'S STYLE (a chesterfield
+# belongs in a luxury room, not a modern one); a category with no fitting model keeps the generated one. Fronts face -Y already (turn 0).
+_MODERN = {"armchair": ("modern_arm_chair_01",), "accent chair": ("modern_arm_chair_01",), "lounge chair": ("mid_century_lounge_chair",),
+           "ottoman": ("Ottoman_01",), "coffee table": ("coffee_table_round_01", "modern_coffee_table_01"), "centre table": ("coffee_table_round_01",),
+           "center table": ("coffee_table_round_01",), "side table": ("side_table_01",), "dining chair": ("dining_chair_02",)}
+DEFAULTS = {
+    "modern": _MODERN, "minimal": _MODERN, "scandinavian": {**_MODERN, "coffee table": ("modern_coffee_table_01",)},
+    "luxury": {**_MODERN, "sofa": ("sofa_03",), "armchair": ("ArmChair_01", "modern_arm_chair_01")},
+    "traditional": {"sofa": ("sofa_02", "Sofa_01"), "armchair": ("ArmChair_01",), "accent chair": ("ArmChair_01",), "coffee table": ("CoffeeTable_01",),
+                    "centre table": ("CoffeeTable_01",), "side table": ("side_table_01",), "dining chair": ("dining_chair_02",), "ottoman": ("Ottoman_01",)},
+    "industrial": {**_MODERN, "armchair": ("mid_century_lounge_chair",), "bookshelf": ("Shelf_01",), "stool": ("metal_stool_02",)},
+    "boho": {**_MODERN, "coffee table": ("modern_coffee_table_01",)},
+}
+DEFAULT_TURN: dict[str, int] = {}
+
+
+def model_for(db, o: dict, mf: dict, use_defaults: bool = True, style: str | None = None) -> dict | None:
+    """The real 3D model for a placed object: its catalogue item's own (by SKU), else a free default for its category."""
+    from app.services import models3d
+    it = db.query(m.FurnitureItem).filter_by(sku=o.get("sku")).first() if o.get("sku") else None
+    if it and it.model_file and models3d.path(it.model_file):
+        return {"glb": str(models3d.path(it.model_file)), "turn": it.model_turn or 0, "own": True}
+    if not use_defaults: return None
+    glbs = (mf or {}).get("glb") or {}
+    for pid in DEFAULTS.get(style or "modern", _MODERN).get((o.get("category") or "").strip().lower(), ()):
+        if pid in glbs: return {"glb": os.path.join(str(_assets_root()), glbs[pid]["glb"]), "turn": DEFAULT_TURN.get(pid, 0), "own": False, "id": pid, "auto_turn": True}
+    return None
+
+
+def _assets_root():
+    from app import render_assets
+    return render_assets.root()
+
+
 BODY_ON = {"wardrobe", "kitchen wall", "utility wall", "utility tall", "broom cabinet", "kitchen", "kitchen sink", "kitchen hob", "kitchen filler", "utility base", "utility cabinet"}
 TOP_ON = {"kitchen", "kitchen sink", "kitchen hob", "utility base", "vanity", "vanity unit"}
 
@@ -148,7 +182,7 @@ def spec(db, rid: str, version: int | None, view: str = "front", quality: str = 
     if not sh: raise ValueError("The room needs Length and Width first")
     L, W, H = sh["L"], sh["W"], sh["H"]; objs = d.design_json.get("objects", []); fin = d.design_json.get("finishes") or {}
     ops = room_openings(db, rid); assign = d.design_json.get("materials") or {}
-    refs = _lib(db, assign)
+    refs = _lib(db, assign); mf = render_assets.manifest() or {}
     from app.services import shape as shp
     poly = shp.polygon(L, W, sh["shape"])
     objects = []
@@ -156,7 +190,7 @@ def spec(db, rid: str, version: int | None, view: str = "front", quality: str = 
         wall = geometry.back_wall(o["x"], o["y"], o["length"], o["width"], L, W)
         objects.append({"id": o["id"], "name": o["name"], "category": o.get("category"), "x": o["x"] / 1000, "y": o["y"] / 1000, "length": o["length"] / 1000,
                         "width": o["width"] / 1000, "height": (o.get("height") or 0) / 1000, "z": (o.get("z") or 0) / 1000, "rotation": o.get("rotation") or 0,
-                        "wall": wall, "skin": _skin(o.get("category"), refs, o.get("colour"))})
+                        "wall": wall, "skin": _skin(o.get("category"), refs, o.get("colour")), "model": model_for(db, o, mf, style=fin.get("style"))})
     floor_kind = (fin.get("floor") or {}).get("kind") or "WOOD"
     tex, sc = FLOOR_TEX.get(floor_kind, FLOOR_TEX["WOOD"])
     floor = {"tex": tex, "scale_m": sc, "rough": 0.18 if floor_kind in ("MARBLE", "STONE", "TILE") else 0.35, "coat": 0.5 if floor_kind in ("MARBLE", "STONE") else 0.2}
@@ -169,7 +203,6 @@ def spec(db, rid: str, version: int | None, view: str = "front", quality: str = 
     if "curtains" in refs: room_mats["curtains"] = _part_ref("curtains", refs["curtains"], "fabric")
     c = mep.ceiling(L, W, H, objs, sh)
     day = 0.0 if hour < 6.3 or hour > 18.2 else max(0.15, math.sin(math.pi * min(1, max(0, (hour - 6) / 12))))
-    mf = render_assets.manifest() or {}
     return {"room": {"L": L / 1000, "W": W / 1000, "H": H / 1000, "type": (room.room_type or "").upper(), "outline": [[x / 1000, y / 1000] for x, y in sh["outline"]],
                      "ceiling": sh["ceiling"], "structures": [{**s, "x": s["x"] / 1000, "y": s["y"] / 1000, "length": s["length"] / 1000, "width": s["width"] / 1000,
                                                                  "depth": (s.get("depth") or 0) / 1000} for s in sh["structures"]]},

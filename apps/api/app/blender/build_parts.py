@@ -243,13 +243,44 @@ def place_plant(x, y, height=1.1, model="potted_plant_01"):
     return p
 
 
+def real_model(o):
+    """M45: the product's real 3D model (normalised GLB: origin at the footprint centre on the floor), turned to face the room and scaled to
+    the item's EXACT catalogue size — what the client buys is what the render shows."""
+    r, l, d, h = root_for(o); spec = o["model"]
+    before = set(bpy.data.objects)
+    try: bpy.ops.import_scene.gltf(filepath=spec["glb"])
+    except Exception as e: log(f"model {o.get('name')}: {e}"); bpy.data.objects.remove(r); return None
+    new = [x for x in bpy.data.objects if x not in before]
+    holder = bpy.data.objects.new(f"{o['id']}_model", None); link(holder); holder.parent = r
+    for x in new:
+        if x.parent is None: x.parent = holder
+    holder.rotation_euler[2] = math.radians(spec.get("turn") or 0)
+    bpy.context.view_layer.update()
+    if spec.get("auto_turn"):                                                # a long model goes the long way (never squash a coffee table sideways)
+        inv0 = r.matrix_world.inverted(); q = [inv0 @ (x.matrix_world @ Vector(c)) for x in new if x.type == "MESH" for c in x.bound_box]
+        if q and ((max(p.x for p in q) - min(p.x for p in q)) < (max(p.y for p in q) - min(p.y for p in q))) != (l < d):
+            holder.rotation_euler[2] += math.pi / 2; spec = {**spec, "turn": (spec.get("turn") or 0) + 90}; bpy.context.view_layer.update()
+    inv = r.matrix_world.inverted()
+    ps = [inv @ (x.matrix_world @ Vector(c)) for x in new if x.type == "MESH" for c in x.bound_box]
+    if not ps: return r
+    sx = max(p.x for p in ps) - min(p.x for p in ps); sy = max(p.y for p in ps) - min(p.y for p in ps); sz = max(p.z for p in ps) - min(p.z for p in ps)
+    k = (l / sx if sx else 1, d / sy if sy else 1, h / sz if sz else 1)
+    turn = (spec.get("turn") or 0) % 180
+    holder.scale = (k[1], k[0], k[2]) if turn == 90 else k                    # scale is applied before the turn
+    bpy.context.view_layer.update()
+    ps = [inv @ (x.matrix_world @ Vector(c)) for x in new if x.type == "MESH" for c in x.bound_box]
+    holder.location = (-(max(p.x for p in ps) + min(p.x for p in ps)) / 2, -(max(p.y for p in ps) + min(p.y for p in ps)) / 2, -min(p.z for p in ps))
+    if (o.get("category") or "").lower() in ("bedside table", "nightstand", "side table"): decor_on(r, 0, h + 0.005, l, d)
+    return r
+
+
 BUILD = {"bed": bed, "sofa": sofa, "armchair": sofa, "accent chair": sofa, "lounge chair": sofa, "outdoor chair": sofa,
          "dining table": lambda o: table(o, abs(o["length"] - o["width"]) < 50 / 1000), "coffee table": table, "centre table": table, "center table": table,
          "outdoor table": table, "dining chair": chair, "chair": chair, "study chair": chair, "office chair": chair}
 log("furniture")
 for o in SPEC.get("objects", []):
     c = (o.get("category") or "").lower()
-    try: (BUILD.get(c) or generic)(o)
+    try: (real_model if o.get("model") else (BUILD.get(c) or generic))(o)
     except Exception as e: log(f"furniture {o.get('name')}: {e}")
 
 # ── feature wall ─────────────────────────────────────────────────────────────
@@ -312,7 +343,7 @@ if A:
             for k in range(int(side / 0.03)): cyl(f"flute{s}{k}", s * (mid / 2 + 0.015 + k * 0.03), -0.015, hgt / 2, 0.013, hgt, {"colour": "#f1efea", "rough": 0.5}, verts=12, parent=fr)
         box("ledtop", 0, -0.03, hgt - 0.01, mid, 0.01, 0.01, led, parent=fr)
     elif t in ("WALLPAPER",): slab("wp", -0.004, 0.004, fmat or {"tex": "jacquard", "scale_m": 0.6, "tint": col or "#cbb9a0", "rough": 0.8})
-    elif t == "STONE": slab("stone", -0.012, 0.02, fmat or {"tex": "marble_tiles", "scale_m": 1.2, "rough": 0.2, "coat": 0.3})
+    elif t == "STONE": slab("stone", -0.012, 0.02, fmat or {"marble": True, "base": "#ebe5dc", "vein": "#5e5852", "rough": 0.12, "coat": 0.5})   # large slabs, darker veins
     elif t == "BRICK": slab("brick", -0.012, 0.02, fmat or {"tex": "brick", "scale_m": 1.0, "rough": 0.9, "bump": 1.0})
     elif t == "TILE": slab("tile", -0.006, 0.008, fmat or {"tex": "mosaic", "scale_m": 0.6, "rough": 0.15, "coat": 0.5})
     elif t == "JAALI":

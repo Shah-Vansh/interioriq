@@ -18,6 +18,7 @@ import { Camera, Lightbulb, PersonStanding, Sparkles, Sun } from 'lucide-react'
 import { FurnitureModel } from '@/components/design/three/models'
 import { Lighting, PhotoRender, RealisticFx, RealisticRoom, eyePoint, facing, isNight } from '@/components/design/three/scene'
 import type { Shell } from '@/lib/room-shell'
+import { useRealModels } from '@/components/design/three/realmodels'
 import { HdRenderPanel } from '@/components/design/hd-render'
 import { Drawer } from '@/components/ui/kit'
 import { roomSkins, skinFor, useMaterialTextures, type Assign, type LibMat, type Skin } from '@/components/design/three/skins'
@@ -54,11 +55,11 @@ function RoomShell({ L, W, H }: { L: number; W: number; H: number }) {
   )
 }
 
-function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room, skin }: {
-  o: Obj; selected: boolean; flagged: boolean; realistic: boolean; room: { L: number; W: number }; skin?: Skin
+function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room, skin, style }: {
+  o: Obj; selected: boolean; flagged: boolean; realistic: boolean; room: { L: number; W: number }; skin?: Skin; style?: string | null
   onDown: (id: string, p: THREE.Vector3) => void; onMove: (p: THREE.Vector3) => void; onUp: () => void
 }) {
-  const [x, y, z] = toThree(o)
+  const [x, y, z] = toThree(o); const realModel = useRealModels()
   const base = o.colour || (COLOURS[o.category] ?? '#a8a29e')
   const f = realistic ? facing(o, room.L, room.W) : null
   return (
@@ -78,7 +79,7 @@ function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room
         {(!realistic || selected) && <Edges color={selected ? '#f59e0b' : '#44403c'} />}
       </mesh>
       {f && <group position={[0, -displayHeight(o) / 2000, 0]} rotation={[0, f.yaw, 0]}>
-        <FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={Math.max(o.height, 20) / 1000} colour={o.colour} skin={skin} /></group>}
+        <FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={Math.max(o.height, 20) / 1000} colour={o.colour} skin={skin} model={realModel(o, style)} /></group>}
       {realistic && flagged && <mesh material={M.red()}><boxGeometry args={[o.length / 1000 + 0.02, displayHeight(o) / 1000 + 0.02, o.width / 1000 + 0.02]} /></mesh>}
       {(!realistic || selected) && <Html center position={[0, displayHeight(o) / 2000 + 0.12, 0]} style={{ pointerEvents: 'none' }}>
         <div className={cn('text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap shadow-sm', selected ? 'bg-amber-600 text-white font-semibold' : 'bg-white/80 text-stone-700')}>{o.name}</div>
@@ -351,7 +352,7 @@ export function Editor3D() {
                 <Openings3D ops={ops} L={dims.L} W={dims.W} />
               </>}
               <CameraRig view={view} L={dims.L} W={dims.W} eye={eye} />
-              {objects.map(o => <Furniture key={o.id} o={o} selected={o.id === selectedId} flagged={flagged.has(o.id)} onDown={onDown} onMove={onMove} onUp={endDrag} realistic={realistic} room={dims} skin={realistic ? skinFor(o.category, assign, lib, tex, o.colour) : undefined} />)}
+              {objects.map(o => <Furniture key={o.id} o={o} selected={o.id === selectedId} flagged={flagged.has(o.id)} onDown={onDown} onMove={onMove} onUp={endDrag} realistic={realistic} room={dims} skin={realistic ? skinFor(o.category, assign, lib, tex, o.colour) : undefined} style={finishes?.style} />)}
               <OrbitControls key={view} makeDefault target={view === 'eye' && eye ? eye.target : [dims.L / 2000, 0, -dims.W / 2000]} enabled={!dragging && !photo} enableRotate={view !== 'top'} enableDamping dampingFactor={0.08}
                 maxPolarAngle={view === 'eye' ? Math.PI * 0.62 : Math.PI / 2 - 0.02} minDistance={view === 'eye' ? 0.3 : 0.5} />
             </Canvas>

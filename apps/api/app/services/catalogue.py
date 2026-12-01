@@ -146,7 +146,8 @@ def item_out(it: m.FurnitureItem, supplier: m.Supplier | None = None, show_cost:
             "margin_pct": margin_pct(it.price, it.cost_price) if show_cost else None, "cost_visible": show_cost,
             "price": f"{Decimal(it.price):.2f}", "stock": it.stock or 0, "min_stock": it.min_stock, "stock_status": stock_status(it),
             "length_mm": it.length_mm, "width_mm": it.width_mm, "height_mm": it.height_mm, "material": it.material, "colour": it.colour,
-            "mount_mm": it.mount_mm, "style": it.style, "has_photo": bool(getattr(it, "photo", None)), "photo_v": (it.photo or "")[-6:] if getattr(it, "photo", None) else None,
+            "mount_mm": it.mount_mm, "style": it.style, "has_model": bool(getattr(it, "model_file", None)), "model_v": (it.model_file or "")[-6:] if getattr(it, "model_file", None) else None,
+            "model_turn": getattr(it, "model_turn", None) or 0, "has_photo": bool(getattr(it, "photo", None)), "photo_v": (it.photo or "")[-6:] if getattr(it, "photo", None) else None,
             "description": it.description, "supplier_id": it.supplier_id, "supplier_name": supplier.name if supplier else None,
             "is_active": it.is_active is not False, "updated_at": it.updated_at.isoformat() if it.updated_at else None}
 

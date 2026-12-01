@@ -6,6 +6,7 @@ import { RoundedBox } from '@react-three/drei'
 import type * as THREE from 'three'
 import { M, finish } from './materials'
 import { SkinCtx, useSkin, type Skin } from './skins'
+import { RealModel, type ModelRef } from './realmodels'
 
 type V3 = [number, number, number]
 interface P { l: number; d: number; h: number; colour?: string | null; name?: string }
@@ -234,8 +235,10 @@ function Pooja({ l, d, h, colour }: P) {
 }
 
 /** Pick a model from the category (catalogue categories, case-insensitive); unknown categories get a generic cabinet. */
-export function FurnitureModel({ skin, ...rest }: P & { category: string; skin?: Skin }) {
-  return <SkinCtx.Provider value={skin ?? {}}><Model {...rest} /></SkinCtx.Provider>
+export function FurnitureModel({ skin, model, ...rest }: P & { category: string; skin?: Skin; model?: ModelRef }) {
+  const generated = <SkinCtx.Provider value={skin ?? {}}><Model {...rest} /></SkinCtx.Provider>
+  // M45: the product's real 3D model when there is one (its own, or the free default for its category); the generated model while it loads
+  return model ? <RealModel model={model} l={rest.l} d={rest.d} h={rest.h} fallback={generated} /> : generated
 }
 function Model({ category, l, d, h, colour, name }: P & { category: string }) {
   const c = (category || '').toLowerCase(), p = { l, d, h, colour, name }

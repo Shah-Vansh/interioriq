@@ -380,8 +380,10 @@ def _placeable(db: Session):
 def furniture_list(in_stock: bool = False, db: Session = Depends(get_db), user: dict = Depends(current_user)):
     q = _placeable(db)
     if in_stock: q = q.filter(m.FurnitureItem.stock > 0)
-    return [{"sku": f.sku, "name": f.name, "category": f.category, "length_mm": f.length_mm, "width_mm": f.width_mm,
-             "height_mm": f.height_mm, "price": float(f.price), "stock": f.stock, "mount_mm": f.mount_mm, "style": f.style} for f in q.order_by(m.FurnitureItem.category)]
+    return [{"id": f.id, "sku": f.sku, "name": f.name, "category": f.category, "length_mm": f.length_mm, "width_mm": f.width_mm,
+             "height_mm": f.height_mm, "price": float(f.price), "stock": f.stock, "mount_mm": f.mount_mm, "style": f.style,
+             "has_model": bool(f.model_file), "model_v": (f.model_file or "")[-6:] or None, "model_turn": f.model_turn or 0}       # M45 real 3D model
+            for f in q.order_by(m.FurnitureItem.category)]
 
 @router.get("/rooms/{rid}/designs", tags=["Design"])
 def design_history(rid: str, db: Session = Depends(get_db), user: dict = Depends(current_user)):

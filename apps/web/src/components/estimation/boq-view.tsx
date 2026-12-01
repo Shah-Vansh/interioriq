@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useRef, useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Loader2, Plus, ShieldAlert } from 'lucide-react'
 import { api, ApiError, Boq, BoqParams, BoqSummary, DesignVersion, downloadFile } from '@/lib/api'
 import { Switch } from '@/components/ui/kit'
@@ -25,10 +25,13 @@ export function BoqView() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => { api.get<BoqParams>('/estimation/defaults').then(setRates).catch(() => {}) }, [])
+  const current = useRef(roomId); current.current = roomId
   const load = useCallback(async () => {
-    setOpen(null); setMsg(null)
-    if (!roomId) { setDesigns([]); setBoqs([]); return }
-    try { const [d, b] = await Promise.all([api.get<DesignVersion[]>(`/rooms/${roomId}/designs`), api.get<BoqSummary[]>(`/rooms/${roomId}/boqs`)]); setDesigns(d); setBoqs(b) }
+    setOpen(null); setMsg(null); setDesigns([]); setBoqs([])                 // never show the previous room's designs while this one loads
+    if (!roomId) return
+    try { const [d, b] = await Promise.all([api.get<DesignVersion[]>(`/rooms/${roomId}/designs`), api.get<BoqSummary[]>(`/rooms/${roomId}/boqs`)])
+      if (current.current !== roomId) return                                // a slow answer for a room the user has already left
+      setDesigns(d); setBoqs(b) }
     catch (e) { setMsg({ ok: false, text: e instanceof ApiError ? e.message : 'Failed to load' }) }
   }, [roomId])
   useEffect(() => { load() }, [load])

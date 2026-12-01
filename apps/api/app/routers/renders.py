@@ -67,3 +67,29 @@ def cancel(jid: str, db: Session = Depends(get_db), user: dict = Depends(require
     if not j: raise HTTPException(404, "Render not found")
     if j.status != "QUEUED": raise HTTPException(409, "Only a render that has not started can be cancelled")
     j.status = "CANCELLED"; j.progress = "Cancelled"; db.commit(); return hdrender.job_out(j)
+
+
+# ── M45 default real models for the live 3D (the same free CC0 files the HD renderer uses) ──
+@router.get("/render-assets/defaults")
+def default_models(user: dict = Depends(require_roles(*STAFF))):
+    """category → {id, turn} for the free default models that are installed (python -m app.render_assets fetch)."""
+    from app import render_assets
+    glbs = (render_assets.manifest() or {}).get("glb") or {}
+    out: dict = {}
+    for style, table in hdrender.DEFAULTS.items():
+        for cat, ids in table.items():
+            pid = next((i for i in ids if i in glbs), None)
+            if pid: out.setdefault(style, {})[cat] = {"id": pid, "turn": hdrender.DEFAULT_TURN.get(pid, 0), "auto_turn": True}
+    return out                                                    # {style: {category: {id, turn, auto_turn}}}
+
+
+@router.get("/render-assets/glb/{pid}")
+def default_model_file(pid: str, user: dict = Depends(require_roles(*STAFF))):
+    import re
+    from fastapi.responses import FileResponse
+    from app import render_assets
+    g = ((render_assets.manifest() or {}).get("glb") or {}).get(pid)
+    if not g or not re.fullmatch(r"[A-Za-z0-9_]+", pid): raise HTTPException(404, "No such model")
+    p = (render_assets.root() / g["glb"]).resolve()
+    if render_assets.root() not in p.parents or not p.exists(): raise HTTPException(404, "No such model")
+    return FileResponse(p, media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400"})

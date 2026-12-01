@@ -28,7 +28,12 @@ TEXTURES = {
 HDRIS = {"day": "kloofendal_48d_partly_cloudy_puresky", "clear": "kloofendal_43d_clear_puresky", "evening": "belfast_sunset_puresky"}
 MODELS = ["ceiling_fan", "potted_plant_01", "potted_plant_02", "ceramic_vase_01", "ceramic_vase_03", "brass_vase_01", "dry_branches_medium_01",
           "throw_pillows_01", "wooden_bowl_01", "brass_candleholders", "standing_picture_frame_01", "wicker_basket_01",
-          "modern_ceiling_lamp_01", "alarm_clock_01"]
+          "modern_ceiling_lamp_01", "alarm_clock_01",
+          # M45: furniture used as defaults when a catalogue item has no model of its own (scaled to the item's exact size)
+          "sofa_02", "sofa_03", "Sofa_01", "ArmChair_01", "modern_arm_chair_01", "mid_century_lounge_chair", "GreenChair_01", "Ottoman_01",
+          "CoffeeTable_01", "modern_coffee_table_01", "modern_coffee_table_02", "coffee_table_round_01", "side_table_01", "side_table_tall_01",
+          "dining_chair_02", "dining_table", "metal_stool_02", "modern_wooden_cabinet", "drawer_cabinet", "Shelf_01", "ClassicNightstand_01",
+          "desk_lamp_arm_01", "ceramic_vase_02", "ceramic_vase_04"]
 
 
 def root() -> Path:
@@ -66,9 +71,31 @@ def fetch(log=print) -> dict:
         base = r / "models" / pid; got += _file(g["url"], g["md5"], base / f"{pid}.gltf")
         for rel, inc in (g.get("include") or {}).items(): got += _file(inc["url"], inc["md5"], base / rel)
         manifest["models"][pid] = str((base / f"{pid}.gltf").relative_to(r)); log(f"model   {pid}")
+    manifest["glb"] = convert_all(r, manifest, log)
     (r / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     log(f"done — {got / 1e6:.0f} MB downloaded into {r}")
     return manifest
+
+
+def convert_all(r: Path, mf: dict, log=print) -> dict:
+    """Each glTF model → one normalised GLB (the live 3D loads a single file; the renderer reads it too), with its size in metres."""
+    import re, subprocess
+    from app.services import hdrender
+    b = hdrender.blender(); out = {}
+    if not b: log("Blender not found — models kept as glTF only"); return out
+    script = str(Path(__file__).resolve().parent / "blender" / "convert_model.py")
+    for pid, rel in mf.get("models", {}).items():
+        dest = r / "glb" / f"{pid}.glb"; dest.parent.mkdir(parents=True, exist_ok=True)
+        dims_f = dest.with_suffix(".dims")
+        if not dest.exists() or not dims_f.exists():
+            p = subprocess.run([b, "-b", "--factory-startup", "-noaudio", "-P", script, "--", str(r / rel), str(dest)], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=600)
+            m = re.search(r"IQ_DIMS ([\d.]+) ([\d.]+) ([\d.]+)", p.stdout or "")
+            if not dest.exists() or not m: log(f"convert {pid}: failed"); continue
+            dims_f.write_text(" ".join(m.groups()))
+        out[pid] = {"glb": str(dest.relative_to(r)), "dims": [float(x) for x in dims_f.read_text().split()]}
+    log(f"{len(out)} models converted to GLB")
+    return out
 
 
 def manifest() -> dict | None:

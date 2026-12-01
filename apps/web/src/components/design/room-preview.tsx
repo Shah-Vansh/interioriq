@@ -11,6 +11,7 @@ import { FurnitureModel } from '@/components/design/three/models'
 import { Lighting, RealisticFx, RealisticRoom, eyePoint, facing, isNight, type Opening3 } from '@/components/design/three/scene'
 import type { Finishes } from '@/components/design/three/finishes'
 import { roomSkins, skinFor, useMaterialTextures, type Assign, type LibMat } from '@/components/design/three/skins'
+import { useRealModels } from '@/components/design/three/realmodels'
 
 const WET = ['BATHROOM', 'UTILITY', 'KITCHEN', 'WASH_AREA']
 
@@ -18,7 +19,7 @@ export function RoomPreview3D({ L, W, H, objects, finishes, assign, ops, shell, 
   L: number; W: number; H: number; objects: PlacedObject[]; finishes?: Finishes | null; assign?: Assign | null; ops: Opening3[]; shell?: Shell | null
   roomType: string; lib: LibMat[]; height?: number }) {
   const [hour, setHour] = useState(11); const [lights, setLights] = useState(false); const [eye, setEye] = useState(false)   // bird's eye first: every piece visible
-  const tex = useMaterialTextures(assign, lib)
+  const tex = useMaterialTextures(assign, lib); const realModel = useRealModels()
   const cam = useMemo(() => {
     if (eye) { const e = eyePoint(L, W, ops, objects, shell?.outline); return { pos: e.pos, target: e.target, fov: 66 } }
     const span = Math.max(L, W) / 1000
@@ -42,7 +43,7 @@ export function RoomPreview3D({ L, W, H, objects, finishes, assign, ops, shell, 
         {objects.map(o => { const f = facing(o, L, W)
           return <group key={o.id} position={[(o.x + o.length / 2) / 1000, (o.z ?? 0) / 1000, -(o.y + o.width / 2) / 1000]} rotation={[0, ((o.rotation ?? 0) * Math.PI) / 180, 0]}>
             <group rotation={[0, f.yaw, 0]}><FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={Math.max(o.height, 20) / 1000} colour={o.colour}
-              skin={skinFor(o.category, assign, lib, tex, o.colour)} /></group></group> })}
+              skin={skinFor(o.category, assign, lib, tex, o.colour)} model={realModel(o, finishes?.style)} /></group></group> })}
       </Canvas>
     </div>
   </div>

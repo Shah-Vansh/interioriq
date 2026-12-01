@@ -1,6 +1,7 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthImg, ItemPhoto, photoPath } from '@/components/catalogue/photo'
+import { ItemModel } from '@/components/catalogue/item-model'
 import { SupplierPrices } from '@/components/catalogue/supplier-prices'
 import { AlertCircle, Archive, ArchiveRestore, CheckCircle2, Download, FileUp, Loader2, Minus, Plus, Search, X } from 'lucide-react'
 import { api, ApiError, CatItem, CatItemDetail, CatKind, CatMeta, ImportResult, session, Supplier, downloadFile } from '@/lib/api'
@@ -115,7 +116,7 @@ export function CatalogueView({ kind }: { kind: CatKind }) {
 
       {open === 'new' && <NewItem kind={kind} categories={categories} units={meta?.units ?? []} suppliers={suppliers} onClose={() => setOpen(null)} onSaved={id => { refresh(); setOpen(id) }} />}
       {open === 'import' && <ImportCsv kind={kind} onClose={() => setOpen(null)} onApplied={refresh} />}
-      {open && open !== 'new' && open !== 'import' && <ItemDrawer id={open} categories={categories} units={meta?.units ?? []} suppliers={suppliers} canEdit={canEdit} canStock={canStock}
+      {open && open !== 'new' && open !== 'import' && <ItemDrawer id={open} categories={categories} units={meta?.units ?? []} suppliers={suppliers} canEdit={canEdit} canStock={canStock} canModel={role === 'INTERIOR_DESIGNER'}
         onClose={() => setOpen(null)} onChanged={refresh} />}
     </div>
   )
@@ -209,8 +210,8 @@ function NewItem({ kind, categories, units, suppliers, onClose, onSaved }: { kin
 }
 
 // ── Item detail: edit, price, stock, archive ─────────────────────────────────
-function ItemDrawer({ id, categories, units, suppliers, canEdit, canStock, onClose, onChanged }: {
-  id: string; categories: string[]; units: string[]; suppliers: Supplier[]; canEdit: boolean; canStock: boolean; onClose: () => void; onChanged: () => void
+function ItemDrawer({ id, categories, units, suppliers, canEdit, canStock, canModel = false, onClose, onChanged }: {
+  id: string; categories: string[]; units: string[]; suppliers: Supplier[]; canEdit: boolean; canStock: boolean; canModel?: boolean; onClose: () => void; onChanged: () => void
 }) {
   const [it, setIt] = useState<CatItemDetail | null>(null)
   const [error, setError] = useState(''); const [saved, setSaved] = useState('')
@@ -306,6 +307,9 @@ function ItemDrawer({ id, categories, units, suppliers, canEdit, canStock, onClo
 
         <div className={section}><h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide">Photo</h3>
           <ItemPhoto item={it} canEdit={canEdit} onChanged={() => { reload(); onChanged() }} /></div>
+
+        {(it.kind ?? 'FURNITURE') !== 'MATERIAL' && <div className={section}>
+          <ItemModel item={it} canEdit={canEdit || canModel} onChanged={() => { reload(); onChanged() }} /></div>}
 
         <form onSubmit={saveDetails} className={section}>
           <h3 className="text-xs font-semibold text-stone-700 uppercase tracking-wide">Details</h3>

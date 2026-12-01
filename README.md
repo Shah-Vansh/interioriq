@@ -7,6 +7,8 @@ manufacturing → delivery → installation → QC → handover, on real data.
 - CRM with lead follow-ups (email + WhatsApp reminders), client portal, project teams and role-based access
 - Room survey with OCR of drawings (PDF text layer / RapidOCR), doors & windows
 - Rule-based layouts for bedroom, living, dining, kitchen, study, bathroom and utility, validated with Shapely; a design chat adjusts them
+- Real 3D models per catalogue item (upload a .glb or a zipped glTF / OBJ / FBX from the brand, SketchUp or D5) — used at the exact
+  catalogue size in the live 3D and in HD renders; free CC0 models fill in by room style when an item has none
 - HD renders with Blender (free, optional): studio-quality images of a room's saved design — real light bounce, marble, wood,
   fabric, draped bedding, decor — rendered in the background (`python -m app.render_assets fetch` for the free CC0 material pack)
 - Designer workflow: Start here (all rooms in feet-inches + site photos), three design options per room, colours & laminates —

@@ -171,6 +171,9 @@ class FurnitureItem(Base):
     is_active = Column(Boolean)                          # archived items are hidden from the designer but old designs/BOQs still resolve them
     mount_mm = Column(Float)                             # M21b: fixed this high above the floor when placed (wall cabinet 1450); NULL = stands on the floor
     photo = Column(String)                               # M28: stored photo base name (services/photos.py); NULL = no photo
+    model_file = Column(String)                          # M45: real 3D model, normalised GLB (services/models3d.py); NULL = generated model
+    model_turn = Column(Integer)                         # M45: degrees (0/90/180/270) to turn the model so its FRONT faces the room
+    model_dims = Column(String)                          # M45: the model's own size "x y z" metres, as measured when converted
     style = Column(String)                               # M21b: style tags, lower-case, comma separated (modern, minimal, luxury, …) — the designer prefers matches
     created_at = Column(DateTime(timezone=True), default=_now)
     updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now)
