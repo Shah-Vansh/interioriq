@@ -12,7 +12,14 @@ from app.services.cost_engine import D, inr
 SEV = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
 
 
-def _days(a, b) -> int: return (a.date() - b.date()).days       # calendar days (handover dates are dates; counting hours read "3 days late" as 4 after midday)
+def _today(now):
+    """The company's calendar day at `now` (COMPANY_UTC_OFFSET_MIN): just after midnight in India the UTC date is still yesterday."""
+    from app.services.followups import local_tz
+    if not now.tzinfo or (now.hour, now.minute, now.second, now.microsecond) == (0, 0, 0, 0): return now.date()   # a stored DATE (handover, due date)
+    return now.astimezone(local_tz()).date()
+
+
+def _days(a, b) -> int: return (_today(a) - _today(b)).days     # calendar days in the company's time zone
 
 
 def _aware(t):
@@ -87,7 +94,7 @@ def bill_alerts(db: Session, now=None) -> list[dict]:
     from app.services.payables import outstanding
     now = now or flow.now(); out = []; sups = {s.id: s.name for s in db.query(m.Supplier)}
     for b in db.query(m.SupplierBill).filter(m.SupplierBill.status.in_(["OPEN", "PARTIAL"])):
-        late = (now.date() - _aware(b.due_date).date()).days; o = outstanding(db, b)
+        late = (_today(now) - _aware(b.due_date).date()).days; o = outstanding(db, b)
         if late > 0 and o > 0:
             out.append({"severity": "HIGH" if late > 30 else "MEDIUM", "rule": "BILL_OVERDUE", "text": f"{sups.get(b.supplier_id, '?')} bill {b.bill_no}: Rs. {inr(o)} is {late} day(s) past due.",
                         "action": "Pay it or agree a new date with the supplier (late payments can hold up deliveries).", "project_id": None, "project_number": None, "project_name": None})

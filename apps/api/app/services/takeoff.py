@@ -106,7 +106,7 @@ def _shell_measures(L, W, H, shell):
 def quantities(L: float, W: float, H: float, objs: list[dict], openings=(), finishes: dict | None = None, shell: dict | None = None) -> dict:
     """Measured quantities (before waste), each with the basis it came from. With a design concept (finishes) its ceiling, flooring,
     feature wall and decor quantities are used; the feature wall's area is taken off the wall paint."""
-    c = mep.ceiling(L, W, H, objs, shell); e = mep.electrical(L, W, H, objs, openings)
+    c = mep.ceiling(L, W, H, objs, shell); e = mep.electrical(L, W, H, objs, openings, (shell or {}).get("outline"))
     open_area = sum(o["width"] * o["height"] for o in openings); doorways = sum(o["width"] for o in openings if o["kind"] == "DOOR")
     pts = {k: sum(1 for p in e["points"] if p["type"] == k) for k in ("SOCKET", "SWITCH", "SWITCHBOARD", "AC", "LIGHT")}
     tall = [o for o in objs if (o.get("z") or 0) + (o.get("height") or 0) > TALL]     # tall units and wall cabinets hide the wall behind them

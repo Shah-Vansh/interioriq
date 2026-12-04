@@ -1,7 +1,7 @@
 """Real-browser test of M24 Settings → Backups: back up now (with files), verify the checksums, then — after a new project is created —
 restore with the typed confirmation; the project made after the backup is gone, a safety backup of the state just before exists, and the
 app keeps working. RUN LAST: it rolls the test database back. The runner points STORAGE_PATH / BACKUP_DIR at throwaway folders."""
-import os, sys, time
+import os, sys, tempfile, time
 import httpx
 from playwright.sync_api import sync_playwright
 
@@ -39,7 +39,8 @@ with sync_playwright() as p:
     page.get_by_test_id("restore-done").wait_for()
     done = page.get_by_test_id("restore-done").inner_text()
     check("restored, with a safety backup of the state just before", "pre-restore-" in done, done[:200])
-    page.screenshot(path=os.path.join(os.environ.get("SHOTS", "."), "backups.png"), full_page=True)
+    shots = os.environ.get("SHOTS", os.path.join(tempfile.gettempdir(), "iq_shots")); os.makedirs(shots, exist_ok=True)
+    page.screenshot(path=os.path.join(shots, "backups.png"), full_page=True)
     H2 = {"Authorization": "Bearer " + tok()}
     nums = {x["project_number"] for x in c.get(f"{API}/projects", headers=H2).json()}
     check("the project made before the backup is there, the one made after is gone", before["project_number"] in nums and after["project_number"] not in nums)

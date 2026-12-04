@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from decimal import Decimal
 
-from shapely.geometry import box
+from shapely.geometry import Point, box
 from shapely.ops import unary_union
 
 from .cost_engine import inr
@@ -148,6 +148,36 @@ def candidates(cat: list[dict], slot: str) -> list[dict]:
 def wall_len(R: Room, wall: str) -> float: return R.length if wall in "NS" else R.width
 
 
+def box_side(R: Room, wall: str) -> float:
+    """Coordinate of the outer side of the L x W box: y for N/S, x for W/E."""
+    return {"S": 0.0, "N": R.width, "W": 0.0, "E": R.length}[wall]
+
+
+def segments(R: Room, wall: str) -> list[tuple[float, float, float]]:
+    """M47 straight stretches of the REAL room outline a unit can back onto, facing the same way as `wall` (a unit 'on the S wall' has its
+    back to the south): (line, a, b) = y (N/S) or x (W/E) of the wall line and its extent along it. A plain rectangle = its one side; an L /
+    notched room also offers the notch's inner walls, so a bed or cabinet can stand against them. The box side comes first (the old
+    behaviour), then the longest inner walls. Angled walls aren't offered (a unit can't back onto them squarely)."""
+    if not R.shape or (R.shape.get("type") or "RECT").upper() == "RECT":
+        return [(box_side(R, wall), 0.0, wall_len(R, wall))]
+    from shapely.geometry.polygon import orient
+    pts = list(orient(R.poly(), 1.0).exterior.coords); out = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if abs(y1 - y0) < 0.5 and abs(x1 - x0) >= 600: w, line, a, b_ = ("S" if x1 > x0 else "N"), y0, min(x0, x1), max(x0, x1)
+        elif abs(x1 - x0) < 0.5 and abs(y1 - y0) >= 600: w, line, a, b_ = ("E" if y1 > y0 else "W"), x0, min(y0, y1), max(y0, y1)
+        else: continue
+        if w != wall: continue
+        # the 50 mm gap is kept only at the room's OUTER corners (as before); where the stretch ends at the notch (its point, or its inner
+        # corner) a unit may run right up to it - positions() adds G at both ends, so such an end is moved out by G first
+        n = wall_len(R, w); a2 = a if abs(a) < 0.5 else a - G; b2 = b_ if abs(b_ - n) < 0.5 else b_ + G
+        out.append((round(line, 1), round(a2, 1), round(b2, 1)))
+    side = box_side(R, wall)
+    return sorted(out, key=lambda s: (abs(s[0] - side) > 0.5, -(s[2] - s[1]))) or [(side, 0.0, wall_len(R, wall))]
+
+
+def inner(R: Room, wall: str, line: float) -> bool: return abs(line - box_side(R, wall)) > 0.5
+
+
 def mk(plan: Plan, slot: str, item: dict, x, y, along_x: bool) -> Obj:
     l, w = item["length_mm"], item["width_mm"]
     o = Obj(plan.nid(slot), item["name"], item["category"], x, y, l if along_x else w, w if along_x else l,
@@ -156,10 +186,10 @@ def mk(plan: Plan, slot: str, item: dict, x, y, along_x: bool) -> Obj:
     return o
 
 
-def on_wall(plan: Plan, slot: str, item: dict, wall: str, pos: float, gap=G) -> Obj:
-    """Back against `wall`, starting `pos` mm along it (west → east on N/S, south → north on W/E)."""
-    R, w = plan.room, item["width_mm"]
-    x, y, ax = {"S": (pos, gap, True), "N": (pos, R.width - w - gap, True), "W": (gap, pos, False), "E": (R.length - w - gap, pos, False)}[wall]
+def on_wall(plan: Plan, slot: str, item: dict, wall: str, pos: float, gap=G, line: float | None = None) -> Obj:
+    """Back against `wall`, starting `pos` mm along it (west → east on N/S, south → north on W/E). line = an inner wall (M47 segments)."""
+    R, w = plan.room, item["width_mm"]; ln = box_side(R, wall) if line is None else line
+    x, y, ax = {"S": (pos, ln + gap, True), "N": (pos, ln - w - gap, True), "W": (ln + gap, pos, False), "E": (ln - w - gap, pos, False)}[wall]
     return mk(plan, slot, item, x, y, ax)
 
 
@@ -171,10 +201,11 @@ def front_zone(o: Obj, wall: str, depth: float, allow=()) -> Zone:
     return Zone(p, o.id, set(allow))
 
 
-def positions(R: Room, length: float, wall: str, prefer="center", around=None) -> list[float]:
-    span = wall_len(R, wall) - length - 2 * G
+def positions(R: Room, length: float, wall: str, prefer="center", around=None, seg=None) -> list[float]:
+    a, b_ = (0.0, wall_len(R, wall)) if seg is None else (seg[1], seg[2])
+    span = (b_ - a) - length - 2 * G
     if span < 0: return []
-    lo, hi = G, G + span
+    lo, hi = a + G, a + G + span
     steps = [lo + k * 100 for k in range(int(span // 100) + 1)] + [hi]
     target = around if around is not None else (lo + span / 2)
     if prefer == "corner": key = lambda p: min(p - lo, hi - p)
@@ -190,7 +221,7 @@ def positions(R: Room, length: float, wall: str, prefer="center", around=None) -
 def wall_of(R: Room, o: Obj) -> str:
     """The wall an object stands against (nearest)."""
     from .geometry import back_wall
-    return back_wall(o.x, o.y, o.length, o.width, R.length, R.width)
+    return back_wall(o.x, o.y, o.length, o.width, R.length, R.width, list(R.poly().exterior.coords)[:-1] if R.shape else None)
 
 
 def walls_by_length(R: Room) -> list[str]:
@@ -200,12 +231,20 @@ def walls_by_length(R: Room) -> list[str]:
 def windows_on(R: Room, wall: str) -> bool: return any(o["kind"] == "WINDOW" and o["wall"] == wall for o in R.openings)
 
 
-def place_on_walls(plan: Plan, slot: str, items: list[dict], walls, prefer="center", allow=()) -> Obj | None:
+def spots(R: Room, length: float, wall: str, prefer="center", around=None):
+    """(line, pos) for a unit `length` long backed onto `wall`: the box side first (unchanged order), then the room's inner walls (M47)."""
+    for seg in segments(R, wall):
+        for pos in positions(R, length, wall, prefer, None if inner(R, wall, seg[0]) else around, seg):
+            yield seg[0], pos
+
+
+def place_on_walls(plan: Plan, slot: str, items: list[dict], walls, prefer="center", allow=(), reject=None) -> Obj | None:
     for it in items:
         for wall in walls:
-            for pos in positions(plan.room, it["length_mm"], wall, prefer):
-                o = on_wall(plan, slot, it, wall, pos); z = front_zone(o, wall, FRONT[slot], allow) if slot in FRONT else None
+            for line, pos in spots(plan.room, it["length_mm"], wall, prefer):
+                o = on_wall(plan, slot, it, wall, pos, line=line); z = front_zone(o, wall, FRONT[slot], allow) if slot in FRONT else None
                 plan.ids[slot] -= 1                                    # mk() reserved an id; only keep it when placed
+                if reject and reject(o, wall): continue
                 if plan.ok(o, z):
                     plan.ids[slot] += 1; plan.add(o, z, wall); return o
     return None
@@ -229,11 +268,22 @@ def bedroom(plan: Plan, cat, opts):
         for wall in ("N", "S", "W", "E"):
             for p in positions(R, bl, wall)[1:]:
                 slid.append({"N": ("N", p, W - bw - G, True), "S": ("S", p, G, True), "W": ("W", G, p, False), "E": ("E", L - bw - G, p, False)}[wall])
-        return centred + slid
+        notch = []                                      # M47: an L / notched room's inner walls
+        for wall in ("N", "S", "W", "E"):
+            for line, p in spots(R, bl, wall):
+                if inner(R, wall, line):
+                    notch.append({"N": ("N", p, line - bw - G, True), "S": ("S", p, line + G, True), "W": ("W", line + G, p, False), "E": ("E", line - bw - G, p, False)}[wall])
+        return centred + slid + notch
     def war_spots(r):
         wl, ww = r["length_mm"], r["width_mm"]
-        return [("S", G, G, True), ("S", L - wl - G, G, True), ("N", G, W - ww - G, True), ("N", L - wl - G, W - ww - G, True),
-                ("W", G, G, False), ("W", G, W - wl - G, False), ("E", L - ww - G, G, False), ("E", L - ww - G, W - wl - G, False)]
+        out = [("S", G, G, True), ("S", L - wl - G, G, True), ("N", G, W - ww - G, True), ("N", L - wl - G, W - ww - G, True),
+               ("W", G, G, False), ("W", G, W - wl - G, False), ("E", L - ww - G, G, False), ("E", L - ww - G, W - wl - G, False)]
+        for wall in ("S", "N", "W", "E"):              # M47: both ends of each inner wall of an L / notched room
+            for line, a, b_ in segments(R, wall):
+                if not inner(R, wall, line) or b_ - a < wl + 2 * G: continue
+                for p in (a + G, b_ - wl - G):
+                    out.append({"S": ("S", p, line + G, True), "N": ("N", p, line - ww - G, True), "W": ("W", line + G, p, False), "E": ("E", line - ww - G, p, False)}[wall])
+        return out
     first = None
     for war_list, bed_list in ((wars or [None], beds or [None]), ([None], beds), (wars, [None])):   # both → bed only → wardrobe only
       if not bed_list or not war_list: continue
@@ -289,15 +339,15 @@ def living(plan: Plan, cat, opts):
     for relaxed in (False, True):
         for s in sofas:
             for wall in walls_by_length(R):
-                for pos in positions(R, s["length_mm"], wall):
-                    so = on_wall(plan, "sofa", s, wall, pos); plan.ids["sofa"] -= 1
+                for line, pos in spots(R, s["length_mm"], wall):
+                    so = on_wall(plan, "sofa", s, wall, pos, line=line); plan.ids["sofa"] -= 1
                     sz = front_zone(so, wall, FRONT["sofa"])
                     if not plan.ok(so, sz): continue
                     if not tvs: best = (so, sz, wall, None); break
                     tw = OPP[wall]; centre = (so.x + so.length / 2) if wall in "NS" else (so.y + so.width / 2)
                     for t in tvs:
-                        for tpos in positions(R, t["length_mm"], tw, around=centre - t["length_mm"] / 2):
-                            to = on_wall(plan, "tv", t, tw, tpos); plan.ids["tv"] -= 1
+                        for tline, tpos in spots(R, t["length_mm"], tw, around=centre - t["length_mm"] / 2):
+                            to = on_wall(plan, "tv", t, tw, tpos, line=tline); plan.ids["tv"] -= 1
                             tz = front_zone(to, tw, FRONT["tv"])
                             view = distance(so, to, wall)
                             if (relaxed or view >= VIEW_MIN) and plan.ok(to, tz) and not sz.blocks(to) and not tz.blocks(so):
@@ -452,6 +502,9 @@ def kitchen(plan: Plan, cat, opts):
 
 
 def along_start(o: Obj, wall: str) -> float: return o.x if wall in "NS" else o.y
+def line_of(o: Obj, wall: str) -> float:
+    """The wall line a unit stands against (M47: a notch's inner wall too) — so a sink, hob or wall cabinet replaces / goes over it exactly."""
+    return {"S": o.y - G, "N": o.y + o.width + G, "W": o.x - G, "E": o.x + o.length + G}[wall]
 def along_len(o: Obj, wall: str) -> float: return o.length if wall in "NS" else o.width
 def dist(a: Obj, b: Obj) -> float:
     return ((a.x + a.length / 2 - b.x - b.length / 2) ** 2 + (a.y + a.width / 2 - b.y - b.width / 2) ** 2) ** 0.5
@@ -496,7 +549,7 @@ def place_special(plan: Plan, cat, slot: str):
     for m in sorted(mods, key=score, reverse=True):
         w = plan.wall[m.id]; ml = along_len(m, w)
         for it in [i for i in items if i["length_mm"] <= ml + 0.01]:
-            new = on_wall(plan, slot, it, w, along_start(m, w))
+            new = on_wall(plan, slot, it, w, along_start(m, w), line=line_of(m, w))
             zone = front_zone(new, w, FRONT["base"], allow=kitchen_allow(plan, w))
             for zz in plan.zones:
                 if m.id in zz.allow: zz.allow.add(new.id)
@@ -522,7 +575,7 @@ def wall_units(plan: Plan, cat):
     for m in plan.in_slot("base", "sink"):                               # not over the hob (chimney) or the tall unit
         w = plan.wall[m.id]; ml = along_len(m, w)
         for it in [i for i in items if i["length_mm"] <= ml + 0.01]:
-            o = on_wall(plan, "wall_unit", it, w, along_start(m, w)); o.z = float(it.get("mount_mm") or WALL_UNIT_AT)
+            o = on_wall(plan, "wall_unit", it, w, along_start(m, w), line=line_of(m, w)); o.z = float(it.get("mount_mm") or WALL_UNIT_AT)
             if covers_window(R, o, w): plan.ids["wall_unit"] -= 1; skipped_window += 1; break
             if plan.ok(o): plan.add(o, wall=w); placed += 1; break
             plan.ids["wall_unit"] -= 1
@@ -564,8 +617,8 @@ def fillers(plan: Plan, cat, walls):
 def place_tall(plan: Plan, talls, walls):
     for t in talls:
         for w in walls:
-            for pos in positions(plan.room, t["length_mm"], w, prefer="corner")[:2]:
-                o = on_wall(plan, "tall", t, w, pos); z = front_zone(o, w, FRONT["tall"], allow=kitchen_allow(plan, w))
+            for line, pos in [sp for seg in segments(plan.room, w) for sp in [(seg[0], q) for q in positions(plan.room, t["length_mm"], w, "corner", seg=seg)[:2]]]:
+                o = on_wall(plan, "tall", t, w, pos, line=line); z = front_zone(o, w, FRONT["tall"], allow=kitchen_allow(plan, w))
                 plan.ids["tall"] -= 1
                 if plan.ok(o, z): plan.ids["tall"] += 1; plan.add(o, z, w); return o
     return None
@@ -577,12 +630,21 @@ def kitchen_allow(plan: Plan, wall: str) -> set:
 
 
 def fill_run(plan: Plan, bases, wall):
-    R = plan.room; end = wall_len(R, wall) - G; cur = G; smallest = min(b["length_mm"] for b in bases)
+    """Base units along `wall`: the outer side first; in an L / notched room the notch's inner wall facing the same way is used only when
+    the outer side took no unit (M47) — never two stepped runs facing the same way."""
+    R = plan.room
+    for line, a, b_ in segments(R, wall):
+        if inner(R, wall, line) and any(plan.wall.get(o.id) == wall and o.height <= 1000 for o in plan.objs): break
+        _fill(plan, bases, wall, line, a + G, b_ - G)
+
+
+def _fill(plan: Plan, bases, wall, line, cur, end):
+    smallest = min(b["length_mm"] for b in bases)
     while cur + smallest <= end + 0.01:
         placed = False
         for b in bases:
             if cur + b["length_mm"] > end + 0.01: continue
-            o = on_wall(plan, "base", b, wall, cur); plan.ids["base"] -= 1
+            o = on_wall(plan, "base", b, wall, cur, line=line); plan.ids["base"] -= 1
             z = front_zone(o, wall, FRONT["base"], allow=kitchen_allow(plan, wall))
             # the corner: units already on the adjacent walls may stand in this unit's zone, and this unit may stand in theirs
             saved = [zz for zz in plan.zones if zz.owner in kitchen_allow(plan, wall)]
@@ -644,7 +706,11 @@ def _bath_wc(plan: Plan, cat, prefer: str) -> Obj | None:
 
 def _bath_vanity(plan: Plan, cat, opts) -> Obj | None:
     R = plan.room
-    v = first_fit(plan, "vanity", candidates(cat, "vanity"), away_from_door(R)[::-1] if door_walls(R) else walls_by_length(R))
+    walls = away_from_door(R)[::-1] if door_walls(R) else walls_by_length(R)
+    mirror = want(opts, "mirror") and candidates(cat, "mirror")
+    # a mirror cabinet never hangs over a window: with a mirror wanted, the vanity first looks for a spot that isn't under one
+    v = place_on_walls(plan, "vanity", candidates(cat, "vanity"), walls, reject=lambda o, w: covers_window(R, o, w)) if mirror else None
+    v = v or first_fit(plan, "vanity", candidates(cat, "vanity"), walls)
     if not v: return None
     vw = plan.wall[v.id]; plan.notes.append(f"{v.name} on the {wall_name(vw)} wall" + (" near the door, so hands are washed on the way out." if vw in door_walls(R) else "."))
     if want(opts, "mirror") and (mr := candidates(cat, "mirror")):
@@ -652,7 +718,9 @@ def _bath_vanity(plan: Plan, cat, opts) -> Obj | None:
         ml = min(it["length_mm"], along_len(v, vw)); pos = along_start(v, vw) + (along_len(v, vw) - ml) / 2
         o = on_wall(plan, "mirror", {**it, "length_mm": ml, "mount_mm": z0}, vw, pos)
         if (o.z or 0) <= top(v): o.z = top(v) + 300
-        if plan.ok(o): plan.add(o, None, vw); plan.notes.append(f"{o.name} over the vanity at {o.z:.0f} mm.")
+        if windows_over(R, vw, along_start(o, vw), along_start(o, vw) + along_len(o, vw)):
+            plan.ids["mirror"] -= 1; plan.notes.append("Mirror cabinet left out: the vanity is under the window (a wall-mounted mirror beside it works).")
+        elif plan.ok(o): plan.add(o, None, vw); plan.notes.append(f"{o.name} over the vanity at {o.z:.0f} mm.")
         else: plan.ids["mirror"] -= 1; plan.notes.append("Mirror cabinet left out: it doesn't fit over the vanity under the ceiling.")
     return v
 

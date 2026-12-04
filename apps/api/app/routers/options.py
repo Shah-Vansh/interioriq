@@ -32,7 +32,7 @@ def _sig(objs): return sorted((o["category"], round(o["x"] / 100), round(o["y"] 
 
 @router.post("/rooms/{rid}/design-options")
 def design_options(rid: str, b: OptionsIn, db: Session = Depends(get_db), user: dict = Depends(require_roles(*DESIGN))):
-    from app.routers.api import GenerateIn, LayoutOptions, _room_dims, generate, room_openings
+    from app.routers.api import GenerateIn, LayoutOptions, _room_dims, generate, room_openings, room_shape
     room = db.get(m.Room, rid)
     if not room: raise HTTPException(404, "Room not found")
     L, W, H = _room_dims(db, rid)
@@ -44,6 +44,7 @@ def design_options(rid: str, b: OptionsIn, db: Session = Depends(get_db), user: 
     kind = layouts.kind_of(b.room_type or room.room_type) or (b.room_type or room.room_type or "").upper()
     main = MAIN.get(kind); used_walls: list[str] = []; shapes = list(SHAPES); seen = []; options = []
     ops = room_openings(db, rid)
+    outline = (room_shape(db, rid) or {}).get("outline")
     for i, style in enumerate(styles):
         tier = TIERS[i % 3]; layout_note = None; g = None
         tries = []
@@ -71,7 +72,7 @@ def design_options(rid: str, b: OptionsIn, db: Session = Depends(get_db), user: 
         if main:
             mo = next((o for o in g["objects"] if o["id"] == main or o["id"].startswith(main)), None)
             if mo: used_walls.append(layouts.wall_of(layouts.Room(L, W), layouts.Obj(**{k: v for k, v in mo.items() if k in layouts.Obj.__dataclass_fields__})))
-        fin = concept.concept(b.room_type or room.room_type, L, W, H, g["objects"], ops, style)
+        fin = concept.concept(b.room_type or room.room_type, L, W, H, g["objects"], ops, style, outline)
         groups = mats.groups_for(g["objects"], fin)
         mt = {k: v for k, v in mats.defaults(style).items() if k in groups}
         S = concept.STYLES[style]

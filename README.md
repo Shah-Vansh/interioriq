@@ -11,13 +11,14 @@ manufacturing → delivery → installation → QC → handover, on real data.
   catalogue size in the live 3D and in HD renders; free CC0 models fill in by room style when an item has none
 - HD renders with Blender (free, optional): studio-quality images of a room's saved design — real light bounce, marble, wood,
   fabric, draped bedding, decor — rendered in the background (`python -m app.render_assets fetch` for the free CC0 material pack)
+  for every room type: bedrooms, living, dining, kitchen, bathroom (real tiles), foyer, pooja (mandir unit), study, utility, balcony (open to the sky)
 - Designer workflow: Start here (all rooms in feet-inches + site photos), three design options per room, colours & laminates —
   upload laminate / veneer / fabric sheets and see them on the furniture in 3D; drawings print the maker and shade code;
   then one CAD pack (every room's DXFs + house plan + working drawings) and HD photos of every room in one click
 - Whole-home design: every room type (verandah, foyer, living, dining, kitchen, bedrooms, bathrooms, wash area, pooja, store), one style for
   the whole home (feature walls, ceilings, floors, curtains, decor), rooms on one house plan, the whole home in 3D, a design presentation PDF
 - Realistic 3D editor (React Three Fiber) with free rotation, colours, sunlight, ambient occlusion and path-traced photo renders;
-  L-shaped / odd rooms, sloped ceilings, beams and columns; DXF drawings (plan, ceiling, electrical, elevations)
+  L-shaped / odd rooms (furniture also goes on a notch's inner walls), sloped ceilings, beams and columns; DXF drawings (plan, ceiling, electrical, elevations)
 - Working drawings for the site team (A3, feet-inches): light detail, room plans and elevations, bed, wardrobe and kitchen details;
   shop drawings and cutting lists per work order
 - Catalogue with photos, Excel import, price/stock ledgers and per-supplier quotes; BOQ + quotation PDFs (₹, Gujarati/Hindi, editable payment terms);

@@ -84,10 +84,29 @@ def door_zones(room: "Room") -> list[tuple[str, object]]:
 MIN_WALKWAY = 600   # mm
 WALL_MOUNTED = 1200  # underside at/above this height: wall-mounted — doesn't take floor space, walkways or working zones
 DOOR_HEAD = 2100     # a unit fixed higher than a door's head can't block it
-def back_wall(x: float, y: float, length: float, width: float, L: float, W: float) -> str:
+def wall_lines(outline) -> list[tuple[str, float, float, float]]:
+    """Straight axis-aligned walls of a room outline (any point order): (side, line, a, b) — side = which way a unit standing against it
+    has its back (S = the wall is south of it), line = its y (S/N) or x (W/E), a..b = its extent along it."""
+    from shapely.geometry import Polygon
+    from shapely.geometry.polygon import orient
+    pts = list(orient(Polygon(outline), 1.0).exterior.coords); out = []
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        if abs(y1 - y0) < 0.5 and abs(x1 - x0) > 0.5: out.append(("S" if x1 > x0 else "N", y0, min(x0, x1), max(x0, x1)))
+        elif abs(x1 - x0) < 0.5 and abs(y1 - y0) > 0.5: out.append(("E" if y1 > y0 else "W", x0, min(y0, y1), max(y0, y1)))
+    return out
+
+
+def back_wall(x: float, y: float, length: float, width: float, L: float, W: float, outline=None) -> str:
     """The wall a unit's back is against: the nearest one; in a corner (two walls within 100 mm) the wall it RUNS along (its long side),
-    so a wardrobe in a corner faces into the room, not along the other wall."""
+    so a wardrobe in a corner faces into the room, not along the other wall. outline (M47): an L / notched room — the distance to each side
+    is measured to the nearest REAL wall behind the unit (a notch's inner wall), not to the side of the L x W box."""
     d = {"S": y, "N": W - (y + width), "W": x, "E": L - (x + length)}
+    if outline is not None and len(outline) > 4:
+        for side, line, a, b in wall_lines(outline):
+            lo, hi = (x, x + length) if side in "SN" else (y, y + width)
+            if min(hi, b) - max(lo, a) < 0.5 * (hi - lo): continue                       # the wall must run behind most of the unit
+            gap = {"S": y - line, "N": line - (y + width), "W": x - line, "E": line - (x + length)}[side]
+            if -1 <= gap < d[side]: d[side] = max(gap, 0)
     near = min(d.values())
     close = [k for k in ("S", "N", "W", "E") if d[k] <= near + 100]
     if len(close) > 1:

@@ -93,3 +93,17 @@ def test_render_all_queues_each_designed_room_once(client, home):
     assert client.post(f"/api/projects/{pid}/hd-render-all", json={}, headers=hdr(client, "amit@interioriq.com")).status_code == 403
     for j in client.get(f"/api/projects/{pid}/hd-renders", headers=h).json():        # leave nothing queued for other tests
         if j["status"] == "QUEUED": client.post(f"/api/render-jobs/{j['id']}/cancel", headers=h)
+
+
+def test_cad_pack_includes_the_inner_walls_of_an_L_room(client):
+    h = hdr(client)
+    pid = client.post("/api/projects", json={"project_number": f"HOL-{RUN}", "name": "L home"}, headers=h).json()["id"]
+    rid = client.post(f"/api/projects/{pid}/rooms", json={"name": "L Living", "room_type": "LIVING"}, headers=h).json()["id"]
+    for lab, v in (("Length", 5400), ("Width", 4200), ("Ceiling Height", 3000)):
+        client.put(f"/api/rooms/{rid}/measurements", json={"label": lab, "value": v, "source": "USER_VERIFIED"}, headers=h).raise_for_status()
+    assert client.put(f"/api/rooms/{rid}/shape", json={"shape": {"type": "CUTS", "cuts": {"NE": [1800, 1500]}}}, headers=h).status_code == 200
+    g = client.post(f"/api/rooms/{rid}/designs/generate", json={"catalogue_filter_in_stock": False}, headers=h).json()
+    client.post(f"/api/rooms/{rid}/designs", json={"objects": g["objects"]}, headers=h).raise_for_status()
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{pid}/cad-pack.zip", headers=h).content)); names = z.namelist()
+    assert any("-elevation-north_2-" in n for n in names) and any("-elevation-east_2-" in n for n in names), names
+    assert client.get(f"/api/rooms/{rid}/drawings/elevation/dxf?wall=NORTH_2", headers=h).status_code == 200

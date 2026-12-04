@@ -7,9 +7,9 @@ DL_SPACING = 1200        # target downlight spacing
 TALL = 1800              # objects taller than this get no downlight above them (light the front instead)
 
 
-def _nearest_wall(o, L, W):
+def _nearest_wall(o, L, W, outline=None):
     from app.services.geometry import back_wall
-    return back_wall(o["x"], o["y"], o["length"], o["width"], L, W)
+    return back_wall(o["x"], o["y"], o["length"], o["width"], L, W, outline)
 
 
 def _over(x, y, o, pad=0):
@@ -44,7 +44,7 @@ def ceiling(L, W, H, objs, shell=None) -> dict:
                 skipped += 1; continue                                   # outside an L-shaped room's outline, on a column, under a beam
             lights.append({"type": "DOWNLIGHT", "x": round(x), "y": round(y), "label": "LED downlight 7W"})
     for o in tall:                                    # a light in front of each tall unit (wardrobe) so the shutters are lit
-        wall = _nearest_wall(o, L, W); cx, cy = o["x"] + o["length"] / 2, o["y"] + o["width"] / 2
+        wall = _nearest_wall(o, L, W, (shell or {}).get("outline")); cx, cy = o["x"] + o["length"] / 2, o["y"] + o["width"] / 2
         off = {"S": (cx, o["y"] + o["width"] + 450), "N": (cx, o["y"] - 450), "W": (o["x"] + o["length"] + 450, cy), "E": (o["x"] - 450, cy)}[wall]
         lights.append({"type": "SPOTLIGHT", "x": round(off[0]), "y": round(off[1]), "label": f"Spot to light {o['name']}"})
     fan = (L / 2, W / 2)
@@ -67,7 +67,7 @@ def _on_wall(wall, along, L, W):
     return {"S": (along, 0), "N": (along, W), "W": (0, along), "E": (L, along)}[wall]
 
 
-def electrical(L, W, H, objs, openings=()) -> dict:
+def electrical(L, W, H, objs, openings=(), outline=None) -> dict:
     pts, n = [], [0]
     wet = False                                     # M32: bathrooms / utility rooms get no AC point
     def add(kind, label, x, y, h, note=""):
@@ -86,7 +86,7 @@ def electrical(L, W, H, objs, openings=()) -> dict:
     ac_done = kitchen = False
     for o in objs:
         cat = (o.get("category") or "").lower(); x, y, l, w = o["x"], o["y"], o["length"], o["width"]
-        wall = _nearest_wall(o, L, W)
+        wall = _nearest_wall(o, L, W, outline)
         if cat == "bed":
             if wall in ("N", "S"):
                 hy = y + w if wall == "N" else y
@@ -194,6 +194,47 @@ def elevations(L, W, H, objs, openings=(), shell=None) -> list[dict]:
             sp = [span(g.envelope) for g in getattr(seg, "geoms", [seg]) if not g.is_empty and g.geom_type in ("LineString", "LinearRing")]
             e["wall_spans"] = sorted((a, a + w) for a, w in sp if w > 10) if not shp.is_rect(shell.get("shape")) else [(0, round(length))]
         out.append(e)
+    if shell and not shp.is_rect(shell.get("shape")) and shell.get("outline"):
+        out += inner_elevations(L, W, H, objs, openings, shell)
+    return out
+
+
+SIDE_NAME = {"N": "NORTH", "S": "SOUTH", "W": "WEST", "E": "EAST"}
+
+
+def inner_elevations(L, W, H, objs, openings, shell) -> list[dict]:
+    """M47: an L / notched room's INNER walls (the notch's sides) get their own elevation — named <SIDE>_2, _3… (NORTH_2 = the second
+    wall you face looking north) — with the units standing against them and the doors / windows on them, seen from inside, left → right."""
+    from app.services import shape as shp
+    from app.services.geometry import wall_lines
+    cp = shell.get("ceiling") if (shell.get("ceiling") or {}).get("type") not in (None, "FLAT") else None
+    box_line = {"S": 0, "N": W, "W": 0, "E": L}; n = {"S": 1, "N": 1, "W": 1, "E": 1}; out = []
+    for side, line, a, b in sorted(wall_lines(shell["outline"]), key=lambda t: ("NESW".index(t[0]), t[2])):
+        if abs(line - box_line[side]) < 0.5 or b - a < 600: continue
+        n[side] += 1; length = b - a
+        # position along the wall as seen from inside, left → right (looking north the left is west; south → east; west → south; east → north)
+        pos = {"N": lambda x0, x1: x0 - a, "S": lambda x0, x1: b - x1, "W": lambda y0, y1: y0 - a, "E": lambda y0, y1: b - y1}[side]
+        items = []
+        for o in objs:
+            x, y, l, w = o["x"], o["y"], o["length"], o["width"]
+            gap = {"S": y - line, "N": line - (y + w), "W": x - line, "E": line - (x + l)}[side]
+            lo, hi = (x, x + l) if side in "NS" else (y, y + w)
+            if not (-1 <= gap <= 100) or min(hi, b) - max(lo, a) < 0.5 * (hi - lo): continue
+            items.append({"name": o["name"], "category": o.get("category"), "x": round(pos(max(lo, a), min(hi, b))), "length": round(min(hi, b) - max(lo, a)),
+                          "height": round(o.get("height") or 0), "z": round(o.get("z") or 0)})
+        ops = []
+        for op in openings:
+            if "x0" not in op: continue
+            on = (abs(op["y0"] - line) < 1 and abs(op["y1"] - line) < 1) if side in "NS" else (abs(op["x0"] - line) < 1 and abs(op["x1"] - line) < 1)
+            if not on: continue
+            u0, u1 = sorted((op["x0"], op["x1"]) if side in "NS" else (op["y0"], op["y1"]))
+            if u1 <= a + 1 or u0 >= b - 1: continue
+            ops.append({"label": op["label"], "kind": op["kind"], "x": round(pos(u0, u1)), "width": round(u1 - u0), "height": round(op["height"]), "sill": round(op.get("sill") or 0)})
+        at = (lambda t: (a + t, line)) if side in "NS" else (lambda t: (line, a + t))
+        k = 8 if cp else 1
+        cl = [[round(length * i / k), round(shp.ceiling_at(cp, H, L, W, *at(length * i / k)))] for i in range(k + 1)]
+        out.append({"wall": f"{SIDE_NAME[side]}_{n[side]}", "inner": True, "length": round(length), "height": max(h for _, h in cl), "ceiling_line": cl,
+                    "items": sorted(items, key=lambda i: i["x"]), "openings": sorted(ops, key=lambda i: i["x"]), "structures": [], "wall_spans": [(0, round(length))]})
     return out
 
 

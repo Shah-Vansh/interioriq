@@ -66,8 +66,22 @@ def material(ref: dict, name=None):
         bsdf.inputs["Emission Color"].default_value = hexrgb(ref.get("colour", "#fff2dc")); bsdf.inputs["Emission Strength"].default_value = ref["emit"]
     if ref.get("stripes"):                                                    # woven stripes (cushions): a generated image at real size
         ref = {"image": stripe_image(*ref["stripes"]), "tile_m": ref.get("tile_m", 0.18), "finish": "TEXTURED", "sheen": ref.get("sheen", 0.5)}
+    if ref.get("tiles"):                                                     # large-format wall / floor tiles: real size, thin grout, slight shade per tile
+        tw, th = ref["tiles"]
+        tc = N.new("ShaderNodeTexCoord"); br = N.new("ShaderNodeTexBrick"); L.new(tc.outputs["Object"], br.inputs["Vector"])
+        br.offset = 0.0; br.squash = 1.0; br.inputs["Scale"].default_value = 1.0
+        br.inputs["Brick Width"].default_value = tw; br.inputs["Row Height"].default_value = th; br.inputs["Mortar Size"].default_value = 0.0025
+        br.inputs["Mortar Smooth"].default_value = 0.2; br.inputs["Bias"].default_value = 0.0
+        c1 = hexrgb(ref.get("colour", "#ece8e2")); br.inputs["Color1"].default_value = c1
+        br.inputs["Color2"].default_value = tuple(min(1, v * 0.97) for v in c1[:3]) + (1,)
+        br.inputs["Mortar"].default_value = hexrgb(ref.get("grout", "#cfc9c0"))
+        L.new(br.outputs["Color"], bsdf.inputs["Base Color"])
+        bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 0.25; L.new(br.outputs["Fac"], bump.inputs["Height"]); L.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        bsdf.inputs["Roughness"].default_value = ref.get("rough", 0.15); bsdf.inputs["Coat Weight"].default_value = ref.get("coat", 0.4); bsdf.inputs["Coat Roughness"].default_value = 0.08
+        _mats[key] = m; return m
     if ref.get("marble"):                                                    # procedural Calacatta: white ground, soft grey veins, any size, no repeats
-        tc = N.new("ShaderNodeTexCoord"); mp = N.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (0.55, 0.55, 0.55)
+        vs = 0.55 * ref.get("vein_scale", 1.0)                                # >1 = finer veins (wall tiles), 1 = big slab veins (floors)
+        tc = N.new("ShaderNodeTexCoord"); mp = N.new("ShaderNodeMapping"); mp.inputs["Scale"].default_value = (vs, vs, vs)
         L.new(tc.outputs["Object"], mp.inputs["Vector"])
         nz = N.new("ShaderNodeTexNoise"); nz.inputs["Scale"].default_value = 1.6; nz.inputs["Detail"].default_value = 12; nz.inputs["Roughness"].default_value = 0.62
         nz.inputs["Distortion"].default_value = 0.9; L.new(mp.outputs["Vector"], nz.inputs["Vector"])
@@ -76,8 +90,8 @@ def material(ref: dict, name=None):
         L.new(mp.outputs["Vector"], wv.inputs["Vector"])
         mx = N.new("ShaderNodeMath"); mx.operation = "MULTIPLY"; L.new(wv.outputs["Fac"], mx.inputs[0]); L.new(nz.outputs["Fac"], mx.inputs[1])
         rp = N.new("ShaderNodeValToRGB"); el = rp.color_ramp.elements
-        el[0].position = 0.0; el[0].color = hexrgb(ref.get("vein", "#8e8e8c")); el[1].position = 0.12; el[1].color = hexrgb(ref.get("base", "#f3f2ef"))
-        e2 = rp.color_ramp.elements.new(0.05); e2.color = hexrgb("#c9c8c4")
+        el[0].position = 0.0; el[0].color = hexrgb(ref.get("vein", "#8e8e8c")); el[1].position = ref.get("veins", 0.12); el[1].color = hexrgb(ref.get("base", "#f3f2ef"))   # veins: how much of the surface is vein
+        e2 = rp.color_ramp.elements.new(ref.get("veins", 0.12) * 0.42); e2.color = hexrgb(ref.get("mid", "#c9c8c4"))
         L.new(mx.outputs["Value"], rp.inputs["Fac"]); L.new(rp.outputs["Color"], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = ref.get("rough", 0.08); bsdf.inputs["Coat Weight"].default_value = ref.get("coat", 0.6); bsdf.inputs["Coat Roughness"].default_value = 0.05
         _mats[key] = m; return m
@@ -263,9 +277,20 @@ for i in range(n):
     mine = []
     for o in OPS:
         a = ((o["x0"] - x0) * ux + (o["y0"] - y0) * uy); b = ((o["x1"] - x0) * ux + (o["y1"] - y0) * uy)
-        off = abs((o["x0"] - x0) * oy - (o["y0"] - y0) * ox) + abs((o["x1"] - x0) * oy - (o["y1"] - y0) * ox)
+        off = abs((o["y0"] - y0) * ux - (o["x0"] - x0) * uy) + abs((o["y1"] - y0) * ux - (o["x1"] - x0) * uy)   # distance OFF the wall line (cross product)
         if off < 0.01 and -0.01 <= min(a, b) and max(a, b) <= ln + 0.01: mine.append((min(a, b), max(a, b), o))
     mine.sort(key=lambda t: t[0])
+    side = ("S" if ux > 0.5 else "N" if ux < -0.5 else "E" if uy > 0.5 else "W" if uy < -0.5 else None)
+    if side and side == ROOM.get("open"):                                              # balcony / verandah: open side = parapet + glass railing
+        pa, pb = (x0, y0), (x1, y1); base = [pa, pb, (pb[0] + ox * T, pb[1] + oy * T), (pa[0] + ox * T, pa[1] + oy * T)]
+        prism(f"parapet{i}", base, 0.0, [0.95] * 4, wall_mat)
+        cx, cy = (x0 + x1) / 2 + ox * T / 2, (y0 + y1) / 2 + oy * T / 2; rot = math.atan2(uy, ux)
+        box(f"rail_glass{i}", cx, cy, 0.95 + 0.11, ln, 0.012, 0.22, {"colour": "#ffffff", "rough": 0.0, "trans": 1.0}, rot=rot)
+        box(f"rail_top{i}", cx, cy, 1.18, ln, 0.05, 0.03, {"colour": "#1e1e1e", "rough": 0.4, "metal": 0.6}, rot=rot)
+        box(f"coping{i}", cx, cy, 0.955, ln, T + 0.04, 0.02, {"tex": "marble_white", "scale_m": 1.0, "rough": 0.2}, rot=rot)
+        top_ = max(ceiling_at(x0, y0), ceiling_at(x1, y1))
+        box(f"lintel{i}", cx, cy, top_ - 0.15, ln, T, 0.3, wall_mat, rot=rot)          # the slab edge above the opening
+        continue
     def piece(s0, s1, z0, z1top=None, tag="w"):
         pa, pb = (x0 + ux * s0, y0 + uy * s0), (x0 + ux * s1, y0 + uy * s1)
         base = [pa, pb, (pb[0] + ox * T, pb[1] + oy * T), (pa[0] + ox * T, pa[1] + oy * T)]
@@ -293,6 +318,7 @@ for i in range(n):
                 lt = bpy.context.active_object; lt.data.shape = "RECTANGLE"; lt.data.size = b - a; lt.data.size_y = o["height"]
                 lt.data.energy = 900 * day * (b - a) * o["height"]; lt.data.color = (0.92, 0.95, 1.0)
                 lt.rotation_euler = (math.pi / 2, 0, rot + math.pi)
+                lt.visible_camera = False                                         # light only: through the glass you see the sky, not a lamp
         else:                                                                         # door: frame + leaf (closed, slightly ajar)
             dm = {"tex": "white_oak", "scale_m": 2.2, "rough": 0.4, "coat": 0.2, "rot90": True}
             for ss in (a - 0.03, b + 0.03):

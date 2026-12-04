@@ -40,7 +40,7 @@ export function RoomPreview3D({ L, W, H, objects, finishes, assign, ops, shell, 
         <RealisticFx />
         <RealisticRoom L={L / 1000} W={W / 1000} H={H / 1000} ops={ops} hour={hour} lightsOn={lights} wet={WET.includes(roomType)} finishes={finishes} shell={shell}
           skins={roomSkins(assign, lib, tex, L / 1000, W / 1000)} roomType={roomType} fan={(() => { const b = objects.find(o => o.category === 'Bed'); return b ? [(b.x + b.length / 2) / 1000, -(b.y + b.width / 2) / 1000] as [number, number] : undefined })()} />
-        {objects.map(o => { const f = facing(o, L, W)
+        {objects.map(o => { const f = facing(o, L, W, shell?.outline)
           return <group key={o.id} position={[(o.x + o.length / 2) / 1000, (o.z ?? 0) / 1000, -(o.y + o.width / 2) / 1000]} rotation={[0, ((o.rotation ?? 0) * Math.PI) / 180, 0]}>
             <group rotation={[0, f.yaw, 0]}><FurnitureModel category={o.category} name={o.name} l={f.l / 1000} d={f.d / 1000} h={Math.max(o.height, 20) / 1000} colour={o.colour}
               skin={skinFor(o.category, assign, lib, tex, o.colour)} model={realModel(o, finishes?.style)} /></group></group> })}

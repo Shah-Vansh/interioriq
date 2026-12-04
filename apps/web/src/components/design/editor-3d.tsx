@@ -56,12 +56,12 @@ function RoomShell({ L, W, H }: { L: number; W: number; H: number }) {
 }
 
 function Furniture({ o, selected, flagged, onDown, onMove, onUp, realistic, room, skin, style }: {
-  o: Obj; selected: boolean; flagged: boolean; realistic: boolean; room: { L: number; W: number }; skin?: Skin; style?: string | null
+  o: Obj; selected: boolean; flagged: boolean; realistic: boolean; room: { L: number; W: number; outline?: number[][] | null }; skin?: Skin; style?: string | null
   onDown: (id: string, p: THREE.Vector3) => void; onMove: (p: THREE.Vector3) => void; onUp: () => void
 }) {
   const [x, y, z] = toThree(o); const realModel = useRealModels()
   const base = o.colour || (COLOURS[o.category] ?? '#a8a29e')
-  const f = realistic ? facing(o, room.L, room.W) : null
+  const f = realistic ? facing(o, room.L, room.W, room.outline) : null
   return (
     <group position={[x, y, z]} rotation={[0, ((o.rotation ?? 0) * Math.PI) / 180, 0]}>
       <mesh
@@ -352,7 +352,7 @@ export function Editor3D() {
                 <Openings3D ops={ops} L={dims.L} W={dims.W} />
               </>}
               <CameraRig view={view} L={dims.L} W={dims.W} eye={eye} />
-              {objects.map(o => <Furniture key={o.id} o={o} selected={o.id === selectedId} flagged={flagged.has(o.id)} onDown={onDown} onMove={onMove} onUp={endDrag} realistic={realistic} room={dims} skin={realistic ? skinFor(o.category, assign, lib, tex, o.colour) : undefined} style={finishes?.style} />)}
+              {objects.map(o => <Furniture key={o.id} o={o} selected={o.id === selectedId} flagged={flagged.has(o.id)} onDown={onDown} onMove={onMove} onUp={endDrag} realistic={realistic} room={dims ? { ...dims, outline: shell?.outline } : dims} skin={realistic ? skinFor(o.category, assign, lib, tex, o.colour) : undefined} style={finishes?.style} />)}
               <OrbitControls key={view} makeDefault target={view === 'eye' && eye ? eye.target : [dims.L / 2000, 0, -dims.W / 2000]} enabled={!dragging && !photo} enableRotate={view !== 'top'} enableDamping dampingFactor={0.08}
                 maxPolarAngle={view === 'eye' ? Math.PI * 0.62 : Math.PI / 2 - 0.02} minDistance={view === 'eye' ? 0.3 : 0.5} />
             </Canvas>

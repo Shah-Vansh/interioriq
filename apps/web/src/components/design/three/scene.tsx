@@ -43,9 +43,25 @@ export function eyePoint(L: number, W: number, ops: Opening3[], objs: { x: numbe
 }
 
 /** Yaw (radians) that turns a model's back (−Z) to the nearest wall, plus the model's own length/depth for that wall. */
-export function facing(o: { x: number; y: number; length: number; width: number }, L: number, W: number) {
+export function facing(o: { x: number; y: number; length: number; width: number }, L: number, W: number, outline?: number[][] | null) {
   const c = [{ wall: 'S', d: o.y, yaw: Math.PI, along: true }, { wall: 'N', d: W - (o.y + o.width), yaw: 0, along: true },
              { wall: 'W', d: o.x, yaw: Math.PI / 2, along: false }, { wall: 'E', d: L - (o.x + o.length), yaw: -Math.PI / 2, along: false }]
+  if (outline && outline.length > 4) {                                    // M47: an L / notched room — measure to the REAL wall behind (same rule as the server)
+    let area = 0; outline.forEach(([x0, y0], i) => { const [x1, y1] = outline[(i + 1) % outline.length]; area += x0 * y1 - x1 * y0 })
+    const pts = area >= 0 ? outline : [...outline].reverse()
+    pts.forEach(([x0, y0], i) => {
+      const [x1, y1] = pts[(i + 1) % pts.length]
+      let side: string, line: number, a: number, b: number
+      if (Math.abs(y1 - y0) < 0.5 && Math.abs(x1 - x0) > 0.5) { side = x1 > x0 ? 'S' : 'N'; line = y0; a = Math.min(x0, x1); b = Math.max(x0, x1) }
+      else if (Math.abs(x1 - x0) < 0.5 && Math.abs(y1 - y0) > 0.5) { side = y1 > y0 ? 'E' : 'W'; line = x0; a = Math.min(y0, y1); b = Math.max(y0, y1) }
+      else return
+      const [lo, hi] = side === 'S' || side === 'N' ? [o.x, o.x + o.length] : [o.y, o.y + o.width]
+      if (Math.min(hi, b) - Math.max(lo, a) < 0.5 * (hi - lo)) return
+      const gap = side === 'S' ? o.y - line : side === 'N' ? line - (o.y + o.width) : side === 'W' ? o.x - line : line - (o.x + o.length)
+      const k = c.find(x => x.wall === side)!
+      if (gap >= -1 && gap < k.d) k.d = Math.max(gap, 0)
+    })
+  }
   const near = Math.min(...c.map(x => x.d))                              // in a corner: back to the wall the unit RUNS along (same rule as the server)
   const close = c.filter(x => x.d <= near + 100)
   const best = close.length > 1 ? close.reduce((a, b) => ((b.along ? o.length : o.width) > (a.along ? o.length : o.width) ? b : a)) : c.reduce((a, b) => (b.d < a.d ? b : a))

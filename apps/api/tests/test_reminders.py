@@ -141,7 +141,8 @@ def test_morning_summary_once_per_day_after_the_hour(client, smtp):
     l = lead(client, h, assigned_to=uid(SALES2))
     f = fu(client, h, l["id"], 60, note="Bring samples")
     tz = timezone(timedelta(minutes=settings.COMPANY_UTC_OFFSET_MIN))
-    due_local = datetime.fromisoformat(f["due_at"].replace("Z", "+00:00")).astimezone(tz)
+    due = datetime.fromisoformat(f["due_at"].replace("Z", "+00:00"))
+    due_local = (due if due.tzinfo else due.replace(tzinfo=timezone.utc)).astimezone(tz)    # stored UTC; SQLite returns it without a zone
     day = due_local.replace(hour=8, minute=0, second=0, microsecond=0)
     if due_local.hour < 9: pytest.skip("the follow-up falls before the summary hour today")
     assert run(reminders.send_digests, day) is None                                  # 08:00 local: too early

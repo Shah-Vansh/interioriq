@@ -143,29 +143,62 @@ def _finishes_m(f: dict | None) -> dict:
     return f
 
 
-def camera(view: str, L: float, W: float, objs: list[dict], ops: list[dict], fin: dict, poly) -> dict:
+def open_side(kind: str | None, ops: list[dict]) -> str | None:
+    """A balcony / verandah is open on its outer side: the wall opposite the door (a parapet with a glass railing and the sky beyond)."""
+    if kind != "OUTDOOR": return None
+    door = next((o["wall"] for o in ops if o["kind"] == "DOOR" and o.get("wall") in ("N", "S", "E", "W")), "S")
+    return {"N": "S", "S": "N", "E": "W", "W": "E"}[door]
+
+
+SMALL_ROOM = 2800      # mm: rooms shallower than this are shot from behind the opposite wall (clipped), like an archviz cut-away
+BEHIND = 450          # mm behind the wall's inner face (the wall is 120 mm thick in the render)
+
+
+def camera(view: str, L: float, W: float, objs: list[dict], ops: list[dict], fin: dict, poly, kind: str | None = None) -> dict:
     """Interior-photographer framing (mm in, metres out): stand against the wall opposite the feature / bed wall, eye height 1.3 m, look level
     (verticals stay vertical), lens wide enough for the whole wall. 'corner' = from a corner of that opposite wall; 'door' = from the doorway."""
     from shapely.geometry import Point, box as sbox
     bed = next((o for o in objs if (o.get("category") or "").lower() == "bed"), None)
-    main = (fin.get("accent") or {}).get("wall") or (bed and geometry.back_wall(bed["x"], bed["y"], bed["length"], bed["width"], L, W))
+    ol = list(poly.exterior.coords)[:-1]                                    # M47: units on a notch's inner wall face the right way
+    sofa = next((o for o in objs if (o.get("category") or "").lower() == "sofa"), None) if kind == "LIVING" else None
+    if kind == "OUTDOOR": fin = {**fin, "accent": {"wall": open_side(kind, ops)}}; bed = None          # a balcony is shot looking out
+    main = (sofa and geometry.back_wall(sofa["x"], sofa["y"], sofa["length"], sofa["width"], L, W, ol)) or (fin.get("accent") or {}).get("wall") \
+        or (bed and geometry.back_wall(bed["x"], bed["y"], bed["length"], bed["width"], L, W, ol))   # a living room's hero is the sofa wall (TV behind the camera)
     if not main:
         big = max(objs, key=lambda o: o["length"] * o["width"], default=None)
-        main = geometry.back_wall(big["x"], big["y"], big["length"], big["width"], L, W) if big else ("N" if L >= W else "E")
+        main = geometry.back_wall(big["x"], big["y"], big["length"], big["width"], L, W, ol) if big else ("N" if L >= W else "E")
     along = main in "NS"; wl, depth = (L, W) if along else (W, L)
-    focus = bed or next((o for o in objs if geometry.back_wall(o["x"], o["y"], o["length"], o["width"], L, W) == main), None)
+    focus = bed or sofa or next((o for o in objs if geometry.back_wall(o["x"], o["y"], o["length"], o["width"], L, W, ol) == main), None)
     fu = ((focus["x"] + focus["length"] / 2) if along else (focus["y"] + focus["width"] / 2)) if focus else wl / 2
     def pt(u, dist):                       # u along the main wall, dist = distance from the main wall into the room
         return {"N": (u, W - dist), "S": (u, dist), "W": (dist, u), "E": (L - dist, u)}[main]
-    tall = [sbox(o["x"] - 250, o["y"] - 250, o["x"] + o["length"] + 250, o["y"] + o["width"] + 250) for o in objs if (o.get("z") or 0) < 1500 and (o.get("height") or 0) > 900]
+    # the photographer stands on free floor: clear of tall units (250 mm) and not over a table, bed or chair (150 mm) — a camera over the
+    # dining table filled half the picture with the table top
+    tall = [sbox(o["x"] - m_, o["y"] - m_, o["x"] + o["length"] + m_, o["y"] + o["width"] + m_) for o in objs if (o.get("z") or 0) < 1500
+            for m_ in [250 if (o.get("height") or 0) > 900 else 150]]
     def free(x, y): return poly.buffer(-150).contains(Point(x, y)) and not any(t.contains(Point(x, y)) for t in tall)
     if view == "door" and any(o["kind"] == "DOOR" for o in ops):
         d = next(o for o in ops if o["kind"] == "DOOR"); mx, my = (d["x0"] + d["x1"]) / 2, (d["y0"] + d["y1"]) / 2
         cx, cy = mx + d["nx"] * 450, my + d["ny"] * 450; tx, ty = L / 2, W / 2; lens = 16
     else:
         u = min(max(fu, 700), wl - 700) if view == "front" else (450 if fu > wl / 2 else wl - 450)
-        dist = depth - 380; cx, cy = pt(u, dist)
-        while not free(cx, cy) and dist > depth * 0.45: dist -= 150; cx, cy = pt(u, dist)
+        def spot():
+            for du in (0, -400, 400, -800, 800):
+                uu = min(max(u + du, 500), wl - 500); d_ = depth - 380
+                while d_ >= depth * 0.55:
+                    if free(*pt(uu, d_)): return uu, d_
+                    d_ -= 150
+            return None
+        found = None if depth < SMALL_ROOM or (kind == "DINING" and view == "front") else spot()   # dining: whole table + every chair
+        if found is None:
+            # a small room (bathroom, foyer, pooja, utility, balcony) or no free floor to stand on: from inside the camera would be too close
+            # / over the furniture, so - like an architectural photographer's 'cut-away' - it stands behind the opposite wall and the
+            # camera's clipping plane cuts through it
+            u = min(max(u, wl * 0.4), wl * 0.6); cx, cy = pt(u, depth + BEHIND); tu = fu if view == "front" else (wl - u + fu) / 2
+            tx, ty = pt(tu, 0); lens = 17.0 if view == "front" else 16.0
+            return {"pos": [cx / 1000, cy / 1000, 1.25], "target": [tx / 1000, ty / 1000, 1.25], "lens": lens, "shift_y": 0.06,
+                    "clip": round((BEHIND + 120 + 60) / 1000, 3)}
+        u, dist = found; cx, cy = pt(u, dist)
         tu = fu if view == "front" else (wl - u + fu) / 2
         tx, ty = pt(tu, 0)
         lens = 17.0 if view == "front" else 15.0          # wide like an interior photographer's lens: the whole wall + a bit of both side walls
@@ -187,7 +220,7 @@ def spec(db, rid: str, version: int | None, view: str = "front", quality: str = 
     poly = shp.polygon(L, W, sh["shape"])
     objects = []
     for o in objs:
-        wall = geometry.back_wall(o["x"], o["y"], o["length"], o["width"], L, W)
+        wall = geometry.back_wall(o["x"], o["y"], o["length"], o["width"], L, W, sh["outline"])
         objects.append({"id": o["id"], "name": o["name"], "category": o.get("category"), "x": o["x"] / 1000, "y": o["y"] / 1000, "length": o["length"] / 1000,
                         "width": o["width"] / 1000, "height": (o.get("height") or 0) / 1000, "z": (o.get("z") or 0) / 1000, "rotation": o.get("rotation") or 0,
                         "wall": wall, "skin": _skin(o.get("category"), refs, o.get("colour")), "model": model_for(db, o, mf, style=fin.get("style"))})
@@ -200,17 +233,26 @@ def spec(db, rid: str, version: int | None, view: str = "front", quality: str = 
     wall_c = (refs.get("walls") or {}).get("colour") or (fin.get("walls") or {}).get("colour") or "#f4f2ee"
     room_mats["walls"] = refs["walls"] if "image" in (refs.get("walls") or {}) else {"tex": "plaster", "scale_m": 2.0, "tint": _lift(wall_c), "rough": 0.9, "bump": 0.1}
     if "feature" in refs and "image" in refs["feature"]: room_mats["feature"] = refs["feature"]
+    from app.services import concept as cpt
+    if cpt.kind_of(room.room_type) == "BATHROOM":            # a designer's bathroom: large-format marble-look tiles to the ceiling, warm stone feature
+        if "image" not in (refs.get("walls") or {}):
+            room_mats["walls"] = {"tiles": [0.6, 1.2], "colour": "#f4f2ee", "grout": "#dcd7cf", "rough": 0.12, "coat": 0.5}      # 600 x 1200 glazed tiles
+        if "feature" not in room_mats and ((fin.get("accent") or {}).get("type") in ("TILE", "STONE")):
+            room_mats["feature"] = {"tiles": [0.6, 1.2], "colour": "#c9b9a4", "grout": "#b3a48f", "rough": 0.18, "coat": 0.3}      # warm stone-look feature tiles
+    if cpt.kind_of(room.room_type) == "KITCHEN" and "feature" not in room_mats and (fin.get("accent") or {}).get("type") == "TILE":
+        room_mats["feature"] = {"marble": True, "base": "#f1efea", "vein": "#c2bdb5", "mid": "#e4e1dc", "veins": 0.05, "vein_scale": 2.0, "rough": 0.08, "coat": 0.6}   # quartz backsplash
     if "curtains" in refs: room_mats["curtains"] = _part_ref("curtains", refs["curtains"], "fabric")
     c = mep.ceiling(L, W, H, objs, sh)
     day = 0.0 if hour < 6.3 or hour > 18.2 else max(0.15, math.sin(math.pi * min(1, max(0, (hour - 6) / 12))))
     return {"room": {"L": L / 1000, "W": W / 1000, "H": H / 1000, "type": (room.room_type or "").upper(), "outline": [[x / 1000, y / 1000] for x, y in sh["outline"]],
+                     "open": open_side(cpt.kind_of(room.room_type), ops),
                      "ceiling": sh["ceiling"], "structures": [{**s, "x": s["x"] / 1000, "y": s["y"] / 1000, "length": s["length"] / 1000, "width": s["width"] / 1000,
                                                                  "depth": (s.get("depth") or 0) / 1000} for s in sh["structures"]]},
             "openings": [{"kind": o["kind"], "x0": o["x0"] / 1000, "y0": o["y0"] / 1000, "x1": o["x1"] / 1000, "y1": o["y1"] / 1000, "nx": o["nx"], "ny": o["ny"],
                           "sill": (o.get("sill") or 0) / 1000, "height": o["height"] / 1000, "swing": o.get("swing")} for o in ops if "x0" in o],
             "objects": objects, "finishes": _finishes_m(fin), "room_mats": room_mats,
             "downlights": [[p["x"] / 1000, p["y"] / 1000] for p in c["lights"] if p["type"] == "DOWNLIGHT"],
-            "camera": camera(view, L, W, objs, ops, fin, poly), "light": {"hour": hour, "lights_on": lights, "day": day, "sky": "day" if 9 <= hour <= 16 else "evening"},
+            "camera": camera(view, L, W, objs, ops, fin, poly, cpt.kind_of(room.room_type)), "light": {"hour": hour, "lights_on": lights, "day": day, "sky": "day" if 9 <= hour <= 16 else "evening"},
             "quality": QUALITY[quality], "assets": str(render_assets.root()), "manifest": mf, "version": d.version}
 
 

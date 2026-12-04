@@ -57,10 +57,18 @@ def kind_of(room_type: str | None) -> str:
     return k or (room_type or "OTHER").upper()
 
 
+_OUTLINE: list = [None]          # the room outline while concept() runs (M47: units on a notch's inner wall)
+
+
 def _against(o: dict, L: float, W: float) -> str:
-    """Wall the object's back is against (nearest wall)."""
+    """Wall the object's back is against (nearest real wall)."""
     from app.services.geometry import back_wall
-    return back_wall(o["x"], o["y"], o["length"], o["width"], L, W)
+    return back_wall(o["x"], o["y"], o["length"], o["width"], L, W, _OUTLINE[0])
+
+
+def _gap_to_side(o: dict, wall: str, L: float, W: float) -> float:
+    """How far the object's back is from the outer side of the L x W box it faces (0 = against it)."""
+    return {"S": o["y"], "N": W - o["y"] - o["width"], "W": o["x"], "E": L - o["x"] - o["length"]}[wall]
 
 
 def _find(objs: list[dict], *cats: str) -> dict | None:
@@ -75,7 +83,13 @@ def _span(o: dict, wall: str) -> tuple[float, float]:
 def _wall_len(wall: str, L: float, W: float) -> float: return L if wall in "NS" else W
 
 
-def concept(room_type: str | None, L: float, W: float, H: float, objects: list[dict], openings: list[dict], style: str) -> dict:
+def concept(room_type: str | None, L: float, W: float, H: float, objects: list[dict], openings: list[dict], style: str, outline=None) -> dict:
+    _OUTLINE[0] = outline
+    try: return _concept(room_type, L, W, H, objects, openings, style)
+    finally: _OUTLINE[0] = None
+
+
+def _concept(room_type: str | None, L: float, W: float, H: float, objects: list[dict], openings: list[dict], style: str) -> dict:
     if style not in STYLES: raise ValueError(f"style must be one of {', '.join(STYLES)}")
     S = STYLES[style]; kind = kind_of(room_type); wet = kind in WET; out_door = kind == "OUTDOOR"
     area = L * W / 1e6
@@ -84,6 +98,9 @@ def concept(room_type: str | None, L: float, W: float, H: float, objects: list[d
               "POOJA": ("pooja unit", "mandir"), "BATHROOM": ("shower enclosure", "vanity"), "KITCHEN": ("kitchen hob", "kitchen sink"),
               "OUTDOOR": ("outdoor chair",), "STUDY": ("study", "desk")}.get(kind, ())
     a_obj = _find(objects, *anchor) if anchor else None
+    inner_back = None
+    if a_obj and _gap_to_side(a_obj, (w_ := _against(a_obj, L, W)), L, W) > 150:   # M47: on an inner (notch) wall - the outer side behind it isn't its wall
+        inner_back, a_obj = w_, None
     accent = None
     a_type = S["accents"].get(kind, "PAINT" if not wet else "TILE")
     if kind in ("STORE", "UTILITY") or (out_door and "OUTDOOR" not in S["accents"]): a_type = None
@@ -91,12 +108,20 @@ def concept(room_type: str | None, L: float, W: float, H: float, objects: list[d
         if a_obj: wall = _against(a_obj, L, W)
         else:
             doors = {o["wall"] for o in openings if o["kind"] == "DOOR"}
-            wall = next((w for w in ("N", "E", "W", "S") if w not in doors), "N")
+            foot = {"N": "S", "S": "N", "E": "W", "W": "E"}.get(inner_back)          # never the wall at the foot of a bed on an inner wall
+            wall = next((w for w in ("N", "E", "W", "S") if w not in doors and w != foot), next((w for w in ("N", "E", "W", "S") if w != foot), "N"))
         wl = _wall_len(wall, L, W)
         if a_obj and kind in ("BEDROOM", "LIVING", "FOYER", "POOJA", "DINING", "STUDY"):
             s0, s1 = _span(a_obj, wall); pad = 300 if kind in ("BEDROOM", "LIVING") else 150
             x0, x1 = max(0, s0 - pad), min(wl, s1 + pad)
         else: x0, x1 = 0, wl
+        if _OUTLINE[0] is not None and len(_OUTLINE[0]) > 4:          # M47: an L / notched room - only the part of that side that is a real wall
+            from app.services.geometry import wall_lines
+            side = {"S": 0, "N": W, "W": 0, "E": L}[wall]
+            real = [(a, b) for sd, ln, a, b in wall_lines(_OUTLINE[0]) if sd == wall and abs(ln - side) < 0.5]
+            if real:
+                a, b = max(real, key=lambda r: (min(r[1], x1) - max(r[0], x0), r[1] - r[0]))
+                x0, x1 = (max(x0, a), min(x1, b)) if min(b, x1) - max(a, x0) > 300 else (a, b)
         h = H if a_type in ("FLUTED_WOOD", "STONE", "WALLPAPER", "BRICK", "JAALI") else min(H, 2400) if a_type == "PANELLING" else H
         if kind == "KITCHEN": h = 600                                   # backsplash band above the counter
         z0 = 900 if kind == "KITCHEN" else 0

@@ -498,7 +498,7 @@ def _light_detail(S: Sheet, rows: list, latest: dict, fins: dict, room_openings,
             if lt["kind"] == "PENDANT" and lt.get("drop"): _sym(S, "WALL", rx + lt["x"] * s, ry + lt["y"] * s)
             else:
                 for k in range(lt.get("count", 1)): _sym(S, "7W", rx + (lt["x"] + (k - (lt.get("count", 1) - 1) / 2) * 500) * s, ry + lt["y"] * s)
-        el = mep.electrical(r["L"], r["W"], r["H"], objs, ops)
+        el = mep.electrical(r["L"], r["W"], r["H"], objs, ops, sh["outline"] if sh else None)
         for p in el["points"]:
             if p["type"] == "AC": _sym(S, "AC", rx + p["x"] * s, ry + (p["y"] - (150 if p["y"] > r["W"] / 2 else -150)) * s)
         if (r["room_type"] or "").upper() == "LIVING": _sym(S, "WIFI", rx + 300 * s, ry + r["W"] / 2 * s)

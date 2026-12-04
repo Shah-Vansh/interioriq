@@ -85,3 +85,17 @@ def test_missing_categories_are_reported_not_invented():
     r = layouts.plan(R, "BATHROOM", [c for c in CAT if c["category"] not in ("Vanity", "Shower Enclosure")])
     miss = {m["slot"]: m["required"] for m in r["missing"]}
     assert miss.get("vanity") is True and miss.get("shower") is False and all(o.category != "Vanity" for o in r["objects"])
+
+
+def test_the_mirror_cabinet_never_hangs_over_a_window():
+    from app.services import shape as shp
+    for wall in ("N", "S", "E", "W"):
+        ops = []
+        for o in ({"kind": "DOOR", "wall": "S" if wall != "S" else "N", "offset": 150, "width": 750, "height": 2100, "sill": 0, "swing": "INWARD_LEFT", "label": "Door"},
+                  {"kind": "WINDOW", "wall": wall, "offset": 700 if wall in "NS" else 500, "width": 700, "height": 600, "sill": 1500, "label": "Window"}):
+            o.update(shp.resolve_opening(2400, 1800, None, o)); ops.append(o)
+        R = Room(2400, 1800, 2900, openings=ops); out = layouts.plan(R, "BATHROOM", CAT)
+        assert validate(R, out["objects"])["valid"]
+        for m in [o for o in out["objects"] if o.category == "Mirror Cabinet"]:
+            w = out["walls"][m.id]
+            assert not layouts.windows_over(R, w, layouts.along_start(m, w), layouts.along_start(m, w) + layouts.along_len(m, w)), (wall, m)

@@ -166,6 +166,61 @@ def chair(o):
     return r
 
 
+def office_chair(o):
+    """Task chair: 5-star base on castors, gas lift, upholstered seat and back, arms."""
+    r, l, d, h = root_for(o); fab = sk(o, "fabric", {"tex": "linen", "scale_m": 0.35, "tint": "#4b4f55", "sheen": 0.4, "rough": 0.85})
+    blk = {"colour": "#1b1b1b", "rough": 0.35, "metal": 0.3}; seat = 0.48; sw = min(l, 0.5); sd = min(d, 0.48)
+    for k in range(5):
+        a = k * 2 * math.pi / 5
+        box(f"star{k}", math.sin(a) * 0.16, math.cos(a) * 0.16, 0.07, 0.04, 0.32, 0.025, blk, bevel=0.006, rot=-a, parent=r)
+        cyl(f"castor{k}", math.sin(a) * 0.31, math.cos(a) * 0.31, 0.03, 0.025, 0.04, blk, verts=12, parent=r)
+    cyl("lift", 0, 0, 0.25, 0.025, 0.36, CHROME, verts=16, parent=r)
+    soft("seat", 0, 0, seat, sw, sd, 0.08, fab, level=2, parent=r)
+    back = soft("back", 0, sd / 2 - 0.02, seat + 0.33, sw * 0.92, 0.07, 0.5, fab, level=2, parent=r)
+    if back: back.rotation_euler = (math.radians(-8), 0, 0)
+    box("spine", 0, sd / 2 + 0.02, seat + 0.1, 0.05, 0.03, 0.25, blk, parent=r)
+    for sx in (-1, 1):
+        box(f"armpost{sx}", sx * (sw / 2 + 0.01), 0.02, seat + 0.1, 0.03, 0.03, 0.2, blk, parent=r)
+        box(f"armpad{sx}", sx * (sw / 2 + 0.01), 0.0, seat + 0.21, 0.06, 0.26, 0.025, blk, bevel=0.008, parent=r)
+    return r
+
+
+def mandir(o):
+    """Pooja unit like an Indian home mandir: drawers below, an open niche with a backlit jaali under an arch, a stepped crown on top,
+    brass diya, bell and kalash. (No idols are modelled — the family places their own.)"""
+    r, l, d, h = root_for(o)
+    wood = sk(o, "front", {"tex": "walnut", "scale_m": 1.0, "rough": 0.4, "coat": 0.2}); glow = {"colour": "#ffd9a0", "emit": 4.0}
+    base_h = min(0.75, h * 0.38); niche_top = min(h - 0.25, base_h + 0.85)
+    cabinet(o, r, l, d, base_h, wood, wood, drawers=2, hstyle="brass")
+    for sx in (-1, 1): box(f"post{sx}", sx * (l / 2 - 0.03), 0, (base_h + niche_top) / 2, 0.06, d, niche_top - base_h, wood, bevel=0.004, parent=r)
+    box("back", 0, d / 2 - 0.01, (base_h + niche_top) / 2, l - 0.12, 0.012, niche_top - base_h, glow, parent=r)       # backlit panel
+    n = max(4, int((l - 0.12) / 0.07)); m = max(5, int((niche_top - base_h) / 0.07))
+    for k in range(1, n): box(f"jv{k}", -(l - 0.12) / 2 + (l - 0.12) * k / n, d / 2 - 0.025, (base_h + niche_top) / 2, 0.012, 0.012, niche_top - base_h, wood, parent=r)
+    for k in range(1, m): box(f"jh{k}", 0, d / 2 - 0.025, base_h + (niche_top - base_h) * k / m, l - 0.12, 0.012, 0.012, wood, parent=r)
+    # the arch: a wooden arched frame at the front of the niche with a warm LED line along it (like the bedroom arch)
+    rad = (l - 0.12) / 2; spring = niche_top - rad * 0.55 - 0.03
+    for nm, depth_, bev, mat_, inset in (("archframe", -d / 2 + 0.02, 0.018, wood, 1.0), ("archled", -d / 2 + 0.035, 0.004, {"colour": "#ffe3b8", "emit": 18.0}, 0.94)):
+        cu = bpy.data.curves.new(nm, "CURVE"); cu.dimensions = "3D"; cu.bevel_depth = bev
+        sp = cu.splines.new("POLY"); arc = [(-rad * inset * math.cos(a), spring + rad * 0.55 * inset * math.sin(a)) for a in [i * math.pi / 40 for i in range(41)]]
+        arc = [(-rad * inset, base_h + 0.03)] + arc + [(rad * inset, base_h + 0.03)]
+        sp.points.add(len(arc) - 1)
+        for p_, (x, z) in zip(sp.points, arc): p_.co = (x, depth_, z, 1)
+        ob = link(bpy.data.objects.new(nm, cu)); ob.parent = r; ob.data.materials.append(material(mat_))
+    box("shelf", 0, 0, base_h + 0.012, l - 0.1, d, 0.024, wood, parent=r)
+    z = niche_top
+    for i, (wf, hh) in enumerate(((1.04, 0.07), (0.86, 0.08), (0.66, 0.09))):                  # stepped crown (shikhara)
+        if z + hh > h + 0.02: break
+        box(f"crown{i}", 0, 0, z + hh / 2, l * wf, d * (0.95 - i * 0.12), hh, wood, bevel=0.006, parent=r); z += hh
+        box(f"crownbrass{i}", 0, -d * (0.95 - i * 0.12) / 2 - 0.002, z - 0.01, l * wf, 0.004, 0.012, BRASS, parent=r)
+    cyl("kalash_top", 0, 0, min(h, z) + 0.06, 0.04, 0.08, BRASS, verts=24, parent=r, r2=0.015)
+    cyl("diya", -l * 0.22, -d * 0.15, base_h + 0.04, 0.035, 0.03, BRASS, verts=24, parent=r, r2=0.05)
+    cyl("flame", -l * 0.22, -d * 0.15, base_h + 0.075, 0.007, 0.03, {"colour": "#ffb347", "emit": 25.0}, verts=10, parent=r, r2=0.0)
+    soft("kalash", l * 0.22, -d * 0.1, base_h + 0.08, 0.1, 0.1, 0.13, BRASS, level=2, parent=r)
+    cyl("bell", l * 0.3, -d / 2 + 0.06, niche_top - 0.18, 0.03, 0.06, BRASS, verts=20, parent=r, r2=0.012)
+    box("bellchain", l * 0.3, -d / 2 + 0.06, niche_top - 0.09, 0.003, 0.003, 0.12, BRASS, parent=r)
+    return r
+
+
 def bedside(o):
     r, l, d, h = root_for(o); fr = sk(o, "front", WHITE_LAM)
     box("float", 0, 0.0, 0.47, l, d, 0.15, fr, bevel=0.004, parent=r)                                     # floating, wall-hung (like a studio's)
@@ -276,7 +331,7 @@ def real_model(o):
 
 BUILD = {"bed": bed, "sofa": sofa, "armchair": sofa, "accent chair": sofa, "lounge chair": sofa, "outdoor chair": sofa,
          "dining table": lambda o: table(o, abs(o["length"] - o["width"]) < 50 / 1000), "coffee table": table, "centre table": table, "center table": table,
-         "outdoor table": table, "dining chair": chair, "chair": chair, "study chair": chair, "office chair": chair}
+         "outdoor table": table, "dining chair": chair, "chair": chair, "study chair": office_chair, "office chair": office_chair, "pooja unit": mandir, "mandir": mandir}
 log("furniture")
 for o in SPEC.get("objects", []):
     c = (o.get("category") or "").lower()
@@ -337,11 +392,19 @@ if A:
             lo = link(bpy.data.objects.new("archled", cu)); lo.parent = fr; lo.data.materials.append(material(led))
     elif t == "PANELLING":                                                   # PU panels with brass strips, white fluted sides (like the reference)
         side = min(0.45, wl * 0.15); mid = wl - 2 * side; n = max(2, round(mid / 0.6))
-        box("panel", 0, -0.015, hgt / 2, mid, 0.02, hgt, {"colour": col or "#9b9892", "rough": 0.45, "coat": 0.2}, parent=fr)
-        for k in range(1, n): box(f"brass{k}", -mid / 2 + mid * k / n, -0.026, hgt / 2, 0.012, 0.004, hgt, BRASS, parent=fr)
+        pmat = {"colour": col or "#9b9892", "rough": 0.45, "coat": 0.2}
+        for k, (a, b) in enumerate(spans()):                                   # pieces between the doors / windows on this wall
+            a2, b2 = max(a, -mid / 2), min(b, mid / 2)
+            if b2 - a2 > 0.05:
+                box(f"panel{k}", (a2 + b2) / 2, -0.015, hgt / 2, b2 - a2, 0.02, hgt, pmat, parent=fr)
+                box(f"ledtop{k}", (a2 + b2) / 2, -0.03, hgt - 0.01, b2 - a2, 0.01, 0.01, led, parent=fr)
+        for k in range(1, n):
+            bx = -mid / 2 + mid * k / n
+            if not in_hole(bx): box(f"brass{k}", bx, -0.026, hgt / 2, 0.012, 0.004, hgt, BRASS, parent=fr)
         for s in (-1, 1):
-            for k in range(int(side / 0.03)): cyl(f"flute{s}{k}", s * (mid / 2 + 0.015 + k * 0.03), -0.015, hgt / 2, 0.013, hgt, {"colour": "#f1efea", "rough": 0.5}, verts=12, parent=fr)
-        box("ledtop", 0, -0.03, hgt - 0.01, mid, 0.01, 0.01, led, parent=fr)
+            for k in range(int(side / 0.03)):
+                fx = s * (mid / 2 + 0.015 + k * 0.03)
+                if not in_hole(fx): cyl(f"flute{s}{k}", fx, -0.015, hgt / 2, 0.013, hgt, {"colour": "#f1efea", "rough": 0.5}, verts=12, parent=fr)
     elif t in ("WALLPAPER",): slab("wp", -0.004, 0.004, fmat or {"tex": "jacquard", "scale_m": 0.6, "tint": col or "#cbb9a0", "rough": 0.8})
     elif t == "STONE": slab("stone", -0.012, 0.02, fmat or {"marble": True, "base": "#ebe5dc", "vein": "#5e5852", "rough": 0.12, "coat": 0.5})   # large slabs, darker veins
     elif t == "BRICK": slab("brick", -0.012, 0.02, fmat or {"tex": "brick", "scale_m": 1.0, "rough": 0.9, "bump": 1.0})
@@ -406,7 +469,8 @@ bedo2 = next((o for o in SPEC.get("objects", []) if (o.get("category") or "").lo
 if bedo2: fan_x, fan_y = bedo2["x"] + bedo2["length"] / 2, bedo2["y"] + bedo2["width"] / 2     # over the bed, like the references
 ceiling_fan(fan_x, fan_y)
 win = next((o for o in OPS if o["kind"] == "WINDOW"), None)
-if win and ceiling_at(win["x0"], win["y0"]) - (win["sill"] + win["height"]) > 0.38:     # split AC above the window
+NO_AC = ("KITCHEN", "BATHROOM", "TOILET", "UTILITY", "LAUNDRY", "WASH_AREA", "POOJA", "FOYER", "PASSAGE", "STORE", "BALCONY", "VERANDAH")   # as the electrical plan
+if win and (ROOM.get("type") or "") not in NO_AC and ceiling_at(win["x0"], win["y0"]) - (win["sill"] + win["height"]) > 0.38:     # split AC above the window
     ux, uy = (win["x1"] - win["x0"]), (win["y1"] - win["y0"]); ln = math.hypot(ux, uy); ux, uy = ux / ln, uy / ln
     mx, my = (win["x0"] + win["x1"]) / 2 + win["nx"] * 0.12, (win["y0"] + win["y1"]) / 2 + win["ny"] * 0.12
     box("ac", mx, my, win["sill"] + win["height"] + 0.22, 0.95, 0.22, 0.3, {"colour": "#f7f7f5", "rough": 0.3, "coat": 0.3}, bevel=0.04, rot=math.atan2(uy, ux))
@@ -427,9 +491,12 @@ for k, c in enumerate(FIN.get("curtains") or []):
     px, py, yw = on_wall(c["wall"], mid, 0.12); top = ceiling_at(px, py) - 0.03
     g = bpy.data.objects.new(f"curt{k}", None); link(g); g.location = (px, py, 0); g.rotation_euler[2] = yw
     cm = RM.get("curtains") or {"tex": "linen", "scale_m": 0.6, "tint": c.get("colour") or "#cfc6b8", "sheen": 0.6, "rough": 0.9}
-    if c.get("kind") == "BLIND":                                                  # roman blind with soft folds
-        bh = (c["sill"] + c["height"] - c["sill"]) * 0.45
-        for f in range(4): soft(f"fold{k}{f}", 0, -0.02, c["sill"] + c["height"] - 0.06 - f * bh / 4, (u1 - u0) + 0.1, 0.035, bh / 4, cm, level=1, parent=g)
+    if c.get("kind") == "BLIND":                                                  # roman blind, a third raised: flat fabric, crisp folds at the bottom
+        g.location = on_wall(c["wall"], mid, 0.07)[:2] + (0,)
+        top_b = c["sill"] + c["height"] + 0.08; bh = c["height"] * 0.62; bw = (u1 - u0) + 0.08
+        box(f"blind{k}", 0, 0, top_b - bh / 2, bw, 0.008, bh, cm, parent=g)
+        for f in range(3): box(f"fold{k}{f}", 0, -0.008 - f * 0.004, top_b - bh + 0.04 + f * 0.07, bw, 0.012, 0.075, cm, bevel=0.004, parent=g)
+        box(f"blindrail{k}", 0, 0.004, top_b + 0.02, bw + 0.02, 0.03, 0.04, {"colour": "#f3f2ef", "rough": 0.5}, parent=g)
     else:
         pw = max(0.4, (u1 - u0) * 0.32)
         for s in (-1, 1):
@@ -438,11 +505,34 @@ for k, c in enumerate(FIN.get("curtains") or []):
 if FIN.get("rug"):
     rg = FIN["rug"]; box("rug", rg["x"] + rg["length"] / 2, rg["y"] + rg["width"] / 2, 0.006, rg["length"], rg["width"], 0.012,
                          {"tex": "fabric_pattern_2", "scale_m": 0.8, "tint": rg.get("colour") or "#b9b2a6", "rough": 1.0, "sheen": 0.4})
-for k, a in enumerate(FIN.get("art") or []):
-    px, py, yw = on_wall(a["wall"], a["pos"] + a["width"] / 2, 0.02)
-    box(f"artframe{k}", px, py, a["z"] + a["height"] / 2, a["width"] + 0.04, 0.03, a["height"] + 0.04, DARK, bevel=0.003, rot=yw)
-    cols = a.get("colours") or ["#c7a24a", "#2f4f6f"]
-    box(f"art{k}", px + math.sin(yw) * 0.0, py, a["z"] + a["height"] / 2, a["width"], 0.032, a["height"], {"colour": cols[0], "rough": 0.9}, rot=yw)
+def art_piece(k, a):
+    """Framed abstract art like a designer would hang: thin black frame, cream canvas, a large disc / arch and blocks in the palette."""
+    w, h = a["width"], a["height"]; cols = (a.get("colours") or []) + ["#c7a24a", "#2f4f6f", "#b5835a"]
+    px, py, yw = on_wall(a["wall"], a["pos"] + w / 2, 0.02)
+    g = link(bpy.data.objects.new(f"art{k}", None)); g.location = (px, py, a["z"] + h / 2); g.rotation_euler = (0, 0, yw)
+    box(f"artframe{k}", 0, 0, 0, w + 0.03, 0.03, h + 0.03, DARK, bevel=0.003, parent=g)
+    box(f"canvas{k}", 0, -0.016, 0, w - 0.01, 0.004, h - 0.01, {"colour": "#efe8dc", "rough": 0.95}, parent=g)
+    m = min(w, h); v = k % 3
+    def disc(name, x, z, r, col):
+        cyl(name, x, -0.02, z, r, 0.004, {"colour": col, "rough": 0.9}, verts=48, parent=g); ob = bpy.context.active_object
+        ob.rotation_euler = (math.pi / 2, 0, 0)
+    if v == 0:      # sun over hills
+        disc(f"sun{k}", -w * 0.12, h * 0.12, m * 0.24, cols[0])
+        box(f"hill{k}", 0, -0.021, -h * 0.28, w * 0.86, 0.004, h * 0.3, {"colour": cols[1], "rough": 0.9}, parent=g)
+        box(f"line{k}", w * 0.2, -0.022, h * 0.05, 0.006, 0.004, h * 0.55, {"colour": "#1f1f1f", "rough": 0.9}, parent=g)
+    elif v == 1:    # arch and block
+        box(f"arch{k}", -w * 0.14, -0.02, -h * 0.12, w * 0.4, 0.004, h * 0.5, {"colour": cols[0], "rough": 0.9}, parent=g)
+        disc(f"archtop{k}", -w * 0.14, h * 0.13, w * 0.2, cols[0])
+        box(f"block{k}", w * 0.2, -0.021, -h * 0.05, w * 0.28, 0.004, h * 0.5, {"colour": cols[1], "rough": 0.9}, parent=g)
+        disc(f"dot{k}", w * 0.22, h * 0.32, m * 0.06, "#1f1f1f")
+    else:           # layered bands
+        for i, (zz, cc) in enumerate(((-0.3, cols[1]), (-0.08, cols[0]), (0.14, cols[2]))):
+            box(f"band{k}{i}", (i - 1) * w * 0.06, -0.02 - i * 0.0005, h * zz, w * (0.7 - i * 0.12), 0.004, h * 0.16, {"colour": cc, "rough": 0.9}, parent=g)
+        disc(f"moon{k}", w * 0.22, h * 0.3, m * 0.1, "#f6f1e7")
+    return g
+
+
+for k, a in enumerate(FIN.get("art") or []): art_piece(k, a)
 for k, p in enumerate(FIN.get("plants") or []):
     place_plant(p["x"], p["y"], 1.15, "potted_plant_02" if k % 2 else "potted_plant_01")
 
@@ -461,7 +551,7 @@ if SPEC["light"].get("day", 0.8) > 0.05:
     d = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))        # east +X, north +Y
     sun.rotation_euler = (-d).to_track_quat("-Z", "Y").to_euler(); sun.data.color = (1.0, 0.95, 0.88)
 cam = SPEC["camera"]
-cd = bpy.data.cameras.new("cam"); cd.lens = cam.get("lens", 18); cd.sensor_width = 36; cd.clip_start = 0.05
+cd = bpy.data.cameras.new("cam"); cd.lens = cam.get("lens", 18); cd.sensor_width = 36; cd.clip_start = cam.get("clip", 0.05)   # small rooms: clip through the wall
 co = link(bpy.data.objects.new("cam", cd)); co.location = cam["pos"]
 co.rotation_euler = (Vector(cam["target"]) - Vector(cam["pos"])).to_track_quat("-Z", "Y").to_euler(); scn.camera = co
 cd.shift_y = cam.get("shift_y", 0.0)

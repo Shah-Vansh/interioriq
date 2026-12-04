@@ -56,7 +56,8 @@ def apply_room(rid: str, b: ApplyIn, db: Session = Depends(get_db), user: dict =
     (L, W, H), prev, ops = _room_ctx(db, room)
     if not prev: raise HTTPException(409, f"{room.name} has no saved layout yet — generate one in AI Designer first (or use 'Design my home')")
     try:
-        f = concept.concept(room.room_type, L, W, H, prev.design_json.get("objects", []), ops, b.style)
+        from app.routers.api import room_shape
+        f = concept.concept(room.room_type, L, W, H, prev.design_json.get("objects", []), ops, b.style, (room_shape(db, room.id) or {}).get("outline"))
         if b.overrides: f = concept.apply_overrides(f, b.overrides, L, W, H)
     except ValueError as e: raise HTTPException(422, str(e))
     d = _new_version(db, room, prev, f, user, f"{concept.STYLES[b.style]['label']} design concept applied"); db.commit()
@@ -109,8 +110,9 @@ def design_home(pid: str, b: HomeIn, db: Session = Depends(get_db), user: dict =
             r_api.save_design(room.id, r_api.SaveDesign(objects=[r_api.ObjectIn(**o) for o in g["objects"]], tier="Balanced"), db, user)
             prev = db.query(m.Design).filter_by(room_id=room.id).order_by(m.Design.version.desc()).first()
         if not prev: skipped.append({"room": room.name, "reason": "no saved layout"}); continue
-        from app.routers.api import room_openings
-        f = concept.concept(room.room_type, d[0], d[1], d[2], prev.design_json.get("objects", []), room_openings(db, room.id), b.style)
+        from app.routers.api import room_openings, room_shape
+        f = concept.concept(room.room_type, d[0], d[1], d[2], prev.design_json.get("objects", []), room_openings(db, room.id), b.style,
+                            (room_shape(db, room.id) or {}).get("outline"))
         nv = _new_version(db, room, prev, f, user, f"{concept.STYLES[b.style]['label']} design concept applied")
         db.flush(); done.append({"room": room.name, "room_id": room.id, "version": nv.version, "items": len(prev.design_json.get("objects", [])),
                                  "feature_wall": concept.ACCENT_TYPES[f["accent"]["type"]] if f.get("accent") else None, "ceiling": f["ceiling"]["label"]})

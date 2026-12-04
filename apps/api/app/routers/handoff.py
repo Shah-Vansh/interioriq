@@ -37,7 +37,7 @@ def _safe(name: str) -> str:
 
 @router.get("/projects/{pid}/cad-pack.zip")
 def cad_pack(pid: str, units: str | None = None, db: Session = Depends(get_db), user: dict = Depends(require_roles(*STAFF))):
-    """One zip for the site team / workshop: <room>/plan|ceiling|electrical|4 elevations .dxf for every room with a saved design,
+    """One zip for the site team / workshop: <room>/plan|ceiling|electrical|4 elevations (+ a notch's inner walls) .dxf for every room with a saved design,
     home-plan.dxf (when the rooms are placed), working-drawings.pdf and an index listing what is inside and what was left out and why."""
     from app.routers.drawings import dxf_file
     from app.services import drawingset, homeplan
@@ -53,7 +53,13 @@ def cad_pack(pid: str, units: str | None = None, db: Session = Depends(get_db), 
             folder = _safe(r.name); n = 2
             while folder in used: folder = f"{_safe(r.name)}_{n}"; n += 1
             used.add(folder); files = []
-            for kind, wall in ROOM_DXF:
+            from app.routers.api import _room_dims, room_openings, room_shape
+            from app.services import mep
+            try:
+                L, W, H = _room_dims(db, r.id)
+                extra = [("elevation", e["wall"]) for e in mep.elevations(L, W, H, d.design_json.get("objects", []), room_openings(db, r.id), room_shape(db, r.id)) if e.get("inner")]
+            except Exception: extra = []
+            for kind, wall in ROOM_DXF + extra:
                 try:
                     name, body = dxf_file(db, r.id, kind, d.version, wall or "NORTH")
                     z.writestr(f"{folder}/{name}", body); files.append(name)

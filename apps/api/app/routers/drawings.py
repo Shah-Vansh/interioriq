@@ -27,7 +27,7 @@ def drawing(rid: str, kind: str, version: int | None = None, db: Session = Depen
     d, L, W, H, objs = _design(db, rid, version)
     ops = room_openings(db, rid); sh = room_shape(db, rid)
     if kind == "ceiling": data = mep.ceiling(L, W, H, objs, sh)
-    elif kind == "electrical": data = mep.electrical(L, W, H, objs, ops)
+    elif kind == "electrical": data = mep.electrical(L, W, H, objs, ops, sh["outline"] if sh else None)
     elif kind == "elevations": data = {"walls": mep.elevations(L, W, H, objs, ops, sh)}
     elif kind == "plan": data = {"room": {"L": L, "W": W, "H": H}, "objects": objs, "validation": d.design_json.get("validation")}
     else: raise HTTPException(404, "Unknown drawing (plan, ceiling, electrical, elevations)")
@@ -46,10 +46,10 @@ def dxf_file(db: Session, rid: str, kind: str, version: int | None = None, wall:
     d, L, W, H, objs = _design(db, rid, version); room = db.get(m.Room, rid); sh = room_shape(db, rid)
     if kind in ("ceiling", "electrical"):
         ops = room_openings(db, rid)
-        data = mep.ceiling(L, W, H, objs, sh) if kind == "ceiling" else mep.electrical(L, W, H, objs, ops); body = mep.dxf(kind, data, L, W, ops, sh)
+        data = mep.ceiling(L, W, H, objs, sh) if kind == "ceiling" else mep.electrical(L, W, H, objs, ops, sh["outline"] if sh else None); body = mep.dxf(kind, data, L, W, ops, sh)
     elif kind == "elevation":
         w = next((x for x in mep.elevations(L, W, H, objs, room_openings(db, rid), sh) if x["wall"] == wall.upper()), None)
-        if not w: raise HTTPException(422, "wall must be NORTH, EAST, SOUTH or WEST")
+        if not w: raise HTTPException(422, "wall must be NORTH, EAST, SOUTH or WEST (or an inner wall of an L-shaped room, e.g. NORTH_2)")
         body = cad.elevation(room.name, w["length"], H, w["items"], w["openings"], w)
     elif kind == "plan": body = cad.furniture_layout(room.name, L, W, objs, room_openings(db, rid), sh)
     else: raise HTTPException(404, "Unknown drawing")

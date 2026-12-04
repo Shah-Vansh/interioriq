@@ -119,7 +119,7 @@ export function ElevationsView() {
   return <Shell title="Elevations" subtitle="Each wall as seen from inside the room, with the units that stand against it (within 100 mm). Download any wall as DXF." picker={r.picker}>
     {(error || a.error) && <Alert>{error || a.error}</Alert>}
     {!r.version ? <Empty>No saved design for this room yet.</Empty> : data && <div className="grid md:grid-cols-2 gap-4">{data.walls.map(w => { const f = fitScale(w.length, w.height, 600, 300, 30)
-      return <Card key={w.wall} title={`${w.wall} wall · ${w.length} × ${w.height} mm`} right={<button onClick={() => dxf(r.roomId, 'elevation', r.version, `elevation-${w.wall.toLowerCase()}.dxf`, `&wall=${w.wall}`, a.setError)} className={btn.small}><Download className="w-3 h-3" />DXF</button>}>
+      return <Card key={w.wall} title={`${w.wall.includes('_') ? `${w.wall.split('_')[0]} — inner wall ${Number(w.wall.split('_')[1]) - 1}` : w.wall} wall · ${w.length} × ${w.height} mm`} right={<button onClick={() => dxf(r.roomId, 'elevation', r.version, `elevation-${w.wall.toLowerCase()}.dxf`, `&wall=${w.wall}`, a.setError)} className={btn.small}><Download className="w-3 h-3" />DXF</button>}>
         <svg viewBox={`0 0 ${f.w} ${f.h}`} className="w-full h-auto bg-white" role="img" aria-label={`${w.wall} elevation`} data-wall={w.wall}>
           {w.ceiling_line && w.ceiling_line.some(([, h]) => h !== w.height)                // M41: sloped / uneven ceiling along this wall
             ? <polygon data-ceiling-line points={[[0, 0] as [number, number], [w.length, 0] as [number, number], ...[...w.ceiling_line].reverse()].map(([x, h]) => `${f.pad + x * f.s},${f.pad + (w.height - h) * f.s}`).join(' ')} fill="#fafaf9" stroke="#292524" strokeWidth={2.5} />
@@ -138,9 +138,12 @@ export function ElevationsView() {
 
 export function CadView() {
   const r = useRoom(); const a = useAction()
+  const { data: el } = useDrawing<Elevations>(r.roomId, r.version, 'elevations')
+  const walls = ['NORTH', 'EAST', 'SOUTH', 'WEST', ...((el?.walls ?? []).map(w => w.wall).filter(w => w.includes('_')))]   // + an L-shaped room's inner walls (NORTH_2 …)
+  const wallLabel = (w: string) => { const [side, n] = w.split('_'); return `${side[0] + side.slice(1).toLowerCase()}${n ? ` (inner wall ${Number(n) - 1})` : ''} elevation` }
   const files: [string, string, string][] = [['Room shell (floor plan)', `/rooms/${r.roomId}/cad/floor-plan`, 'floor-plan.dxf'], ['Furniture layout', `/rooms/${r.roomId}/drawings/plan/dxf?version=${r.version ?? ''}`, 'furniture-layout.dxf'],
     ['Ceiling plan', `/rooms/${r.roomId}/drawings/ceiling/dxf?version=${r.version ?? ''}`, 'ceiling.dxf'], ['Electrical layout', `/rooms/${r.roomId}/drawings/electrical/dxf?version=${r.version ?? ''}`, 'electrical.dxf'],
-    ...(['NORTH', 'EAST', 'SOUTH', 'WEST'].map(w => [`${w[0] + w.slice(1).toLowerCase()} elevation`, `/rooms/${r.roomId}/drawings/elevation/dxf?version=${r.version ?? ''}&wall=${w}`, `elevation-${w.toLowerCase()}.dxf`]) as [string, string, string][])]
+    ...(walls.map(w => [wallLabel(w), `/rooms/${r.roomId}/drawings/elevation/dxf?version=${r.version ?? ''}&wall=${w}`, `elevation-${w.toLowerCase()}.dxf`]) as [string, string, string][])]
   return <Shell title="CAD export" subtitle="DXF drawings (mm, layered: WALLS, FURNITURE, CEILING, LIGHTS, ELECTRICAL, TEXT, DIMENSIONS) generated from the saved design version — open in AutoCAD, LibreCAD or DraftSight." picker={r.picker}>
     {a.error && <Alert>{a.error}</Alert>}{a.ok && <Ok>{a.ok}</Ok>}
     {!r.version ? <Empty>No saved design for this room yet.</Empty> : <Card title={`Design v${r.version}`}><ul className="divide-y divide-stone-50">{files.map(([label, path, name]) => <li key={name} className="py-2 flex justify-between items-center">
